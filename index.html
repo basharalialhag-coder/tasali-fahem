@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>تسالي فاهم — حساب البوفيه</title>
+  <meta name="description" content="حساب الدخل والمصاريف والتكاليف الثابتة والربح الصافي لمحل تسالي فاهم" />
+  <meta name="theme-color" content="#ea580c" />
+
+  <!-- PWA Manifest & Android -->
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <meta name="mobile-web-app-capable" content="yes" />
+
+  <!-- iOS Safari Home Screen -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="تسالي فاهم" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="./icons/favicon-64.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+
+    <!-- Header -->
+    <header class="app-header">
+      <div class="brand">
+        <img src="./icons/logo.png" alt="شعار تسالي فاهم" class="brand-logo" />
+        <div class="brand-text">
+          <h1>تسالي فاهم</h1>
+          <button id="openSyncBtn" type="button" class="sync-pill no-print">
+            <span id="syncDot" class="sync-dot"></span>
+            <span id="syncLabel">محلي فقط • اضغط للربط</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="header-controls no-print">
+        <button id="installBtn" type="button" class="install-btn hidden">تثبيت التطبيق</button>
+        <div class="month-nav">
+          <button id="prevMonthBtn" type="button" aria-label="الشهر السابق">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+          <span id="monthLabel" class="month-label tabular"></span>
+          <button id="nextMonthBtn" type="button" aria-label="الشهر التالي">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 4 Core Summary Cards -->
+    <section id="summaryCards" class="summary-grid"></section>
+
+    <!-- Demo strip -->
+    <div id="demoNote" class="notice-strip no-print hidden">
+      <span>هذه بيانات تجريبية للتجربة فقط.</span>
+      <button id="clearDemoBtn" type="button" class="link-danger">مسح والبدء من الصفر</button>
+    </div>
+
+    <!-- Main 2 Simple Cards -->
+    <section class="forms-grid no-print">
+      <!-- 1) Daily Entry -->
+      <div class="card">
+        <h2 class="card-title">إضافة دخل أو خرج يومي</h2>
+
+        <div class="segmented">
+          <button type="button" data-type="income" class="seg-btn type-btn">+ دخل / مبيعات</button>
+          <button type="button" data-type="expense" class="seg-btn type-btn">− خرج / مشتريات</button>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="entryAmount">المبلغ (ر.س)</label>
+            <input id="entryAmount" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0" class="input input-lg tabular" />
+          </div>
+          <div class="field">
+            <label for="entryDate">التاريخ</label>
+            <input id="entryDate" type="date" class="input tabular" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="entryNote">البيان (اختياري)</label>
+          <input id="entryNote" type="text" maxlength="80" placeholder="مثلاً: مبيعات اليوم، بطاطس وزيت..." class="input" />
+        </div>
+
+        <button id="addEntryBtn" type="button" class="btn-primary">حفظ</button>
+      </div>
+
+      <!-- 2) Fixed Monthly Costs -->
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">التكاليف الثابتة (شهرياً)</h2>
+          <span id="fixedTotalBadge" class="badge-fixed tabular">0 ر.س</span>
+        </div>
+
+        <div id="fixedList" class="fixed-list"></div>
+
+        <div class="fixed-add-row">
+          <input id="fixedName" type="text" maxlength="40" placeholder="إيجار، راتب، كهرباء، نت..." class="input input-name" />
+          <input id="fixedAmount" type="number" step="0.01" min="0" inputmode="decimal" placeholder="المبلغ" class="input input-amt tabular" />
+          <button id="addFixedBtn" type="button" class="btn-add">إضافة</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Details -->
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title">التفاصيل</h2>
+        <div class="seg-compact no-print">
+          <button type="button" data-view="daily" class="seg-btn view-btn">ملخص الأيام</button>
+          <button type="button" data-view="list" class="seg-btn view-btn">كل الحركات</button>
+        </div>
+      </div>
+      <div id="detailsContent"></div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="app-footer no-print">
+      <span id="saveStatus">محفوظ تلقائياً على جهازك</span>
+      <div class="footer-actions">
+        <button id="exportCsvBtn" type="button" class="chip-btn">تصدير Excel</button>
+        <button id="printBtn" type="button" class="chip-btn">طباعة</button>
+        <button id="exportJsonBtn" type="button" class="chip-btn">نسخة احتياطية</button>
+        <label class="chip-btn">
+          استعادة
+          <input id="importJsonInput" type="file" accept="application/json,.json" hidden />
+        </label>
+        <button id="resetBtn" type="button" class="chip-btn danger">مسح الكل</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Modal: Edit Entry -->
+  <div id="editModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>تعديل الحركة</h3>
+        <button type="button" id="editCloseBtn" class="icon-btn">✕</button>
+      </div>
+      <div class="segmented">
+        <button type="button" data-etype="income" class="seg-btn etype-btn">+ دخل</button>
+        <button type="button" data-etype="expense" class="seg-btn etype-btn">− خرج</button>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="editAmount">المبلغ (ر.س)</label>
+          <input id="editAmount" type="number" step="0.01" min="0" inputmode="decimal" class="input input-lg tabular" />
+        </div>
+        <div class="field">
+          <label for="editDate">التاريخ</label>
+          <input id="editDate" type="date" class="input tabular" />
+        </div>
+      </div>
+      <div class="field">
+        <label for="editNote">البيان</label>
+        <input id="editNote" type="text" maxlength="80" class="input" />
+      </div>
+      <button id="editSaveBtn" type="button" class="btn-primary">حفظ التعديل</button>
+    </div>
+  </div>
+
+  <!-- Modal: Sync Between 2 Phones -->
+  <div id="syncModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>المزامنة بين جوالك وجوال أخوك</h3>
+        <button type="button" id="syncCloseBtn" class="icon-btn">✕</button>
+      </div>
+
+      <div class="sync-info-box">
+        عند الربط، أي <strong>دخل</strong> أو <strong>خرج</strong> أو <strong>تكلفة ثابتة</strong> يسجلها واحد منكم تظهر عند الثاني خلال ثوانٍ — وحتى لو انقطع النت تُحفظ وتُرفع تلقائياً عند رجوعه.
+      </div>
+
+      <div class="field">
+        <label for="syncDbUrl">رابط قاعدة البيانات (Firebase Realtime Database)</label>
+        <input id="syncDbUrl" type="url" dir="ltr" placeholder="https://your-app-default-rtdb.firebaseio.com" class="input" />
+      </div>
+
+      <div class="field">
+        <label for="syncCode">رمز الربط السري المشترك</label>
+        <div style="display:flex; gap:6px;">
+          <input id="syncCode" type="text" dir="ltr" placeholder="tasali-8492" class="input" style="flex:1;" />
+          <button id="genCodeBtn" type="button" class="btn-secondary">توليد رمز</button>
+        </div>
+      </div>
+
+      <div id="shareBox" class="share-box hidden">
+        <div style="font-size:0.8rem; font-weight:700; color:var(--income);">المزامنة مفعّلة! أرسل هذا الرابط لأخوك على الواتساب:</div>
+        <div style="display:flex; gap:6px;">
+          <button id="copyShareLinkBtn" type="button" class="btn-primary" style="min-height:40px; font-size:0.84rem;">نسخ رابط الربط لأخوك</button>
+          <button id="syncNowBtn" type="button" class="btn-secondary">تحديث الآن</button>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="saveSyncBtn" type="button" class="btn-primary">تفعيل / حفظ الربط</button>
+        <button id="disableSyncBtn" type="button" class="btn-secondary">فصل</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: iOS Install Steps -->
+  <div id="iosInstallModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>تثبيت «تسالي فاهم» على الآيفون</h3>
+        <button type="button" id="iosCloseBtn" class="icon-btn">✕</button>
+      </div>
+      <ol class="steps-list">
+        <li>افتح الرابط في متصفح <strong>Safari</strong>.</li>
+        <li>اضغط على زر <strong>المشاركة</strong> أسفل الشاشة (المربع الذي يخرج منه سهم للأعلى).</li>
+        <li>انزل للأسفل واختر <strong>إضافة إلى الصفحة الرئيسية (Add to Home Screen)</strong>.</li>
+        <li>اضغط <strong>إضافة</strong> — وبيطلع لك التطبيق بشعار <strong>تسالي فاهم</strong> كأنه برنامج رسمي!</li>
+      </ol>
+      <button id="iosOkBtn" type="button" class="btn-primary">تم، فهمت</button>
+    </div>
+  </div>
+
+  <!-- Modal: Confirm -->
+  <div id="confirmModal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:340px;">
+      <p id="confirmMsg" style="margin:0; font-weight:700; font-size:0.94rem;"></p>
+      <div class="modal-actions">
+        <button id="confirmOkBtn" type="button" class="btn-danger" style="flex:1;">نعم، مسح</button>
+        <button id="confirmCancelBtn" type="button" class="btn-secondary">إلغاء</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
