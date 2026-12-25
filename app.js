@@ -21,15 +21,29 @@
 
   function loadAuthConfig() {
     const saved = safeGet(AUTH_KEY);
-    if (saved && saved.username && saved.password) {
+    if (saved && Array.isArray(saved.users) && saved.users.length) {
       return {
-        username: String(saved.username),
-        password: String(saved.password),
         storeName: String(saved.storeName || 'تسالي فاهم'),
-        bioCredId: String(saved.bioCredId || '')
+        users: saved.users.map(u => ({
+          id: String(u.id || uid()),
+          username: String(u.username || 'bashar'),
+          password: String(u.password || '0709'),
+          role: u.role === 'admin' ? 'admin' : 'user',
+          canEdit: u.role === 'admin' ? true : Boolean(u.canEdit),
+          bioCredId: String(u.bioCredId || '')
+        }))
       };
     }
-    const init = { username: 'bashar', password: '0709', storeName: 'تسالي فاهم', bioCredId: '' };
+    // Migrate legacy single-user format cleanly
+    const adminUser = {
+      id: 'admin_bashar',
+      username: String(saved?.username || 'bashar'),
+      password: String(saved?.password || '0709'),
+      role: 'admin',
+      canEdit: true,
+      bioCredId: String(saved?.bioCredId || '')
+    };
+    const init = { storeName: String(saved?.storeName || 'تسالي فاهم'), users: [adminUser] };
     safeSet(AUTH_KEY, init);
     return init;
   }
@@ -250,28 +264,73 @@
     return Boolean(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
   }
 
+  function getCurrentUser() {
+    let uidSession = '';
+    try { uidSession = sessionStorage.getItem(SESSION_KEY) || ''; } catch {}
+    if (!uidSession) return null;
+    if (uidSession === 'unlocked') return authConfig.users[0] || null;
+    return authConfig.users.find(u => u.id === uidSession) || null;
+  }
+
+  function isCurrentUserAdmin() {
+    const u = getCurrentUser();
+    return Boolean(u && u.role === 'admin');
+  }
+
+  function canCurrentUserEdit() {
+    const u = getCurrentUser();
+    return Boolean(u && (u.role === 'admin' || u.canEdit));
+  }
+
   function applyStoreBrand() {
     const name = authConfig.storeName || 'تسالي فاهم';
+    const user = getCurrentUser();
     const appTitle = document.getElementById('appStoreTitle');
     const authTitle = document.getElementById('authStoreTitle');
     const headerUser = document.getElementById('headerUsername');
     if (appTitle) appTitle.textContent = name;
     if (authTitle) authTitle.textContent = name;
-    if (headerUser) headerUser.textContent = authConfig.username;
+    if (headerUser) headerUser.textContent = user ? user.username : (authConfig.users[0]?.username || 'bashar');
     document.title = `${name} — حساب البوفيه`;
   }
 
-  function isUnlocked() {
-    try { return sessionStorage.getItem(SESSION_KEY) === 'unlocked'; } catch { return false; }
+  function applyPermissionsUI() {
+    const canEdit = canCurrentUserEdit();
+    const isAdmin = isCurrentUserAdmin();
+    document.getElementById('viewerOnlyNote').classList.toggle('hidden', canEdit);
+
+    // Daily entry form & fixed cost builder
+    const dailyCard = document.querySelector('.forms-grid .card:first-child');
+    if (dailyCard) dailyCard.classList.toggle('hidden', !canEdit);
+    const fixedBuilder = document.querySelector('.fixed-builder');
+    if (fixedBuilder) fixedBuilder.classList.toggle('hidden', !canEdit);
+    const formsGrid = document.querySelector('.forms-grid');
+    if (formsGrid) {
+      formsGrid.style.gridTemplateColumns = canEdit ? '' : '1fr';
+    }
+
+    // Footer destructive/import buttons & sync pill
+    document.getElementById('resetBtn').classList.toggle('hidden', !canEdit);
+    const importLabel = document.getElementById('importJsonInput')?.closest('label');
+    if (importLabel) importLabel.classList.toggle('hidden', !canEdit);
+    document.getElementById('clearDemoBtn').classList.toggle('hidden', !canEdit);
+    document.getElementById('openSyncBtn').classList.toggle('hidden', !isAdmin);
   }
 
-  function unlockApp() {
-    try { sessionStorage.setItem(SESSION_KEY, 'unlocked'); } catch {}
+  function isUnlocked() {
+    return Boolean(getCurrentUser());
+  }
+
+  function unlockApp(userId) {
+    const target = userId ? authConfig.users.find(u => u.id === userId) : getCurrentUser();
+    if (!target) return;
+    try { sessionStorage.setItem(SESSION_KEY, target.id); } catch {}
     document.getElementById('authScreen').classList.add('hidden');
     document.getElementById('appShell').classList.remove('hidden');
     document.getElementById('authError').classList.add('hidden');
     document.getElementById('loginPassword').value = '';
     applyStoreBrand();
+    applyPermissionsUI();
     render();
     startSyncLoop();
   }
@@ -291,36 +350,91 @@
     const bioBtn = document.getElementById('biometricLoginBtn');
     const bioTxt = document.getElementById('biometricBtnText');
     if (!bioBtn || !bioTxt) return;
-    if (authConfig.bioCredId) {
-      bioTxt.textContent = 'الدخول ببصمة اليد';
-    } else {
-      bioTxt.textContent = 'الدخول ببصمة اليد (يتطلب التفعيل أولاً)';
+    const hasAnyBio = authConfig.users.some(u => Boolean(u.bioCredId));
+    bioTxt.textContent = hasAnyBio ? 'الدخول ببصمة اليد' : 'الدخول ببصمة اليد (يتطلب التفعيل أولاً)';
+  }
+
+  function renderUsersList() {
+    const listEl = document.getElementById('usersList');
+    if (!listEl) return;
+    const others = authConfig.users.filter(u => u.role !== 'admin');
+    if (!others.length) {
+      listEl.innerHTML = `<div class="helper-note">لا يوجد مستخدمون إضافيون بعد. يمكنك إضافة مستخدم بالأسفل.</div>`;
+      return;
     }
+    listEl.innerHTML = others.map(u => `
+      <div class="user-row">
+        <div style="min-width:0;">
+          <div style="font-weight:800; font-size:0.88rem;">${esc(u.username)}</div>
+          <span class="role-badge ${u.canEdit ? 'can-edit' : ''}">${u.canEdit ? 'تعديل وإضافة' : 'مشاهدة فقط'}</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+          <button type="button" class="chip-btn" data-toggle-user="${esc(u.id)}" style="padding:4px 8px;">${u.canEdit ? 'اجعله مشاهدة' : 'فعّل التعديل'}</button>
+          <button type="button" class="icon-btn" data-del-user="${esc(u.id)}" aria-label="حذف">✕</button>
+        </div>
+      </div>
+    `).join('');
+
+    listEl.querySelectorAll('[data-toggle-user]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const u = authConfig.users.find(x => x.id === btn.dataset.toggleUser);
+        if (!u) return;
+        u.canEdit = !u.canEdit;
+        safeSet(AUTH_KEY, authConfig);
+        syncUsersToCloud();
+        renderUsersList();
+        toast(u.canEdit ? `تم منح ${u.username} صلاحية التعديل` : `تم تحويل ${u.username} للمشاهدة فقط`);
+      });
+    });
+
+    listEl.querySelectorAll('[data-del-user]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.delUser;
+        authConfig.users = authConfig.users.filter(x => x.id !== id);
+        safeSet(AUTH_KEY, authConfig);
+        syncUsersToCloud();
+        renderUsersList();
+        toast('تم حذف المستخدم');
+      });
+    });
   }
 
   function updateProfileModalUI() {
+    const user = getCurrentUser();
+    if (!user) return;
+    const isAdmin = user.role === 'admin';
     document.getElementById('profileStoreName').value = authConfig.storeName || 'تسالي فاهم';
-    document.getElementById('profileUsername').value = authConfig.username || 'bashar';
+    document.getElementById('profileStoreName').disabled = !isAdmin;
+    document.getElementById('profileUsername').value = user.username;
+    document.getElementById('profileUsername').disabled = !isAdmin;
     document.getElementById('profileNewPassword').value = '';
-    document.getElementById('profileDisplayName').textContent = authConfig.username || 'bashar';
-    document.getElementById('profileAvatar').textContent = (authConfig.username || 'B').slice(0, 1).toUpperCase();
+    document.getElementById('profileDisplayName').textContent = user.username;
+    document.getElementById('profileAvatar').textContent = user.username.slice(0, 1).toUpperCase();
+
     const bioTxt = document.getElementById('bioStatusText');
     const remBtn = document.getElementById('removeBioBtn');
     const bannerSub = document.getElementById('profileBioStatus');
-    if (authConfig.bioCredId) {
+    const roleText = isAdmin ? 'حساب المدير' : (user.canEdit ? 'صلاحية تعديل' : 'مشاهدة فقط');
+
+    if (user.bioCredId) {
       bioTxt.textContent = 'البصمة مفعلة وجاهزة للدخول السريع';
-      bannerSub.textContent = 'حساب المدير • البصمة مفعلة';
+      bannerSub.textContent = `${roleText} • البصمة مفعلة`;
       remBtn.classList.remove('hidden');
     } else {
       bioTxt.textContent = isWebAuthnSupported()
         ? 'غير مفعلة بعد — اضغط لتفعيل بصمة اليد أو الوجه'
         : 'متوفرة عند فتح التطبيق عبر HTTPS على الجوال';
-      bannerSub.textContent = 'حساب المدير • دخول بكلمة السر';
+      bannerSub.textContent = `${roleText} • دخول بكلمة السر`;
       remBtn.classList.add('hidden');
     }
+
+    document.getElementById('adminUsersSection').classList.toggle('hidden', !isAdmin);
+    if (isAdmin) renderUsersList();
   }
 
   async function registerBiometric() {
+    const user = getCurrentUser();
+    if (!user) return;
     if (!isWebAuthnSupported()) {
       toast('البصمة تتطلب فتح التطبيق عبر HTTPS على جهاز يدعم البصمة');
       return;
@@ -334,8 +448,8 @@
           rp: { name: authConfig.storeName || 'تسالي فاهم' },
           user: {
             id: userId,
-            name: authConfig.username,
-            displayName: authConfig.username
+            name: user.username,
+            displayName: user.username
           },
           pubKeyCredParams: [
             { type: 'public-key', alg: -7 },
@@ -350,13 +464,13 @@
         }
       });
       if (cred && cred.rawId) {
-        authConfig.bioCredId = bufToB64Url(cred.rawId);
+        user.bioCredId = bufToB64Url(cred.rawId);
         safeSet(AUTH_KEY, authConfig);
         updateProfileModalUI();
         updateAuthScreenUI();
         toast('تم تفعيل بصمة اليد بنجاح!');
       }
-    } catch (err) {
+    } catch {
       toast('لم تكتمل عملية تسجيل البصمة');
     }
   }
@@ -365,12 +479,17 @@
     const errBox = document.getElementById('authError');
     errBox.classList.add('hidden');
     if (!isWebAuthnSupported()) {
-      errBox.textContent = 'البصمة متاحة فقط عبر رابط HTTPS على جهاز يدعم البصمة. استخدم كلمة السر 0709.';
+      errBox.textContent = 'البصمة متاحة فقط عبر رابط HTTPS على جهاز يدعم البصمة. استخدم كلمة السر.';
       errBox.classList.remove('hidden');
       return;
     }
-    if (!authConfig.bioCredId) {
-      errBox.textContent = 'سجل دخولك أولاً باسم المستخدم وكلمة السر (0709) ثم فعّل البصمة من الصفحة الشخصية.';
+    const typedName = document.getElementById('loginUsername').value.trim().toLowerCase();
+    let target = typedName
+      ? authConfig.users.find(u => u.username.toLowerCase() === typedName && u.bioCredId)
+      : authConfig.users.find(u => Boolean(u.bioCredId));
+
+    if (!target) {
+      errBox.textContent = 'سجل دخولك أولاً باسم المستخدم وكلمة السر ثم فعّل البصمة من الصفحة الشخصية.';
       errBox.classList.remove('hidden');
       return;
     }
@@ -379,14 +498,14 @@
       const assertion = await navigator.credentials.get({
         publicKey: {
           challenge,
-          allowCredentials: [{ type: 'public-key', id: b64UrlToBuf(authConfig.bioCredId) }],
+          allowCredentials: [{ type: 'public-key', id: b64UrlToBuf(target.bioCredId) }],
           userVerification: 'required',
           timeout: 60000
         }
       });
       if (assertion) {
-        unlockApp();
-        toast(`أهلاً بك يا ${authConfig.username}`);
+        unlockApp(target.id);
+        toast(`أهلاً بك يا ${target.username}`);
       }
     } catch {
       errBox.textContent = 'تعذر التحقق من البصمة، حاول مرة أخرى أو أدخل كلمة السر.';
@@ -472,6 +591,27 @@
     }
   }
 
+  async function syncUsersToCloud() {
+    if (!isSyncConfigured() || !navigator.onLine) return;
+    try {
+      const payload = {
+        storeName: authConfig.storeName || 'تسالي فاهم',
+        list: authConfig.users.map(u => ({
+          id: u.id,
+          username: u.username,
+          password: u.password,
+          role: u.role,
+          canEdit: Boolean(u.canEdit)
+        }))
+      };
+      await fetch(`${basePath()}/users.json`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    } catch {}
+  }
+
   async function flushAndPull(showSuccessToast = false) {
     if (!isSyncConfigured() || isSyncing) return;
     if (!navigator.onLine) {
@@ -487,6 +627,24 @@
       const remote = await res.json();
 
       if (remote && typeof remote === 'object') {
+        if (remote.users && Array.isArray(remote.users.list) && remote.users.list.length) {
+          const localBioMap = new Map(authConfig.users.map(u => [u.id, u.bioCredId || '']));
+          authConfig = {
+            storeName: String(remote.users.storeName || authConfig.storeName || 'تسالي فاهم'),
+            users: remote.users.list.map(u => ({
+              id: String(u.id),
+              username: String(u.username),
+              password: String(u.password),
+              role: u.role === 'admin' ? 'admin' : 'user',
+              canEdit: u.role === 'admin' ? true : Boolean(u.canEdit),
+              bioCredId: localBioMap.get(String(u.id)) || ''
+            }))
+          };
+          safeSet(AUTH_KEY, authConfig);
+          applyStoreBrand();
+          applyPermissionsUI();
+        }
+
         const remoteEntries = remote.entries && typeof remote.entries === 'object'
           ? Object.values(remote.entries).filter(x => x && x.id)
           : [];
@@ -539,10 +697,20 @@
     state.entries.forEach(e => { entriesObj[e.id] = e; });
     const fixedObj = {};
     state.fixed.forEach(f => { fixedObj[f.id] = f; });
+    const usersPayload = {
+      storeName: authConfig.storeName || 'تسالي فاهم',
+      list: authConfig.users.map(u => ({
+        id: u.id,
+        username: u.username,
+        password: u.password,
+        role: u.role,
+        canEdit: Boolean(u.canEdit)
+      }))
+    };
     const res = await fetch(`${basePath()}.json`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entries: entriesObj, fixed: fixedObj, updatedAt: Date.now() })
+      body: JSON.stringify({ entries: entriesObj, fixed: fixedObj, users: usersPayload, updatedAt: Date.now() })
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
   }
@@ -647,8 +815,10 @@
                     </div>
                     <div class="fixed-right">
                       <span class="fixed-amt tabular">${money(f.amount)}</span>
-                      <button type="button" class="chip-btn no-print" data-edit-fixed="${esc(f.id)}" style="padding:3px 8px; font-size:0.72rem;">تعديل</button>
-                      <button type="button" class="icon-btn no-print" data-del-fixed="${esc(f.id)}" aria-label="حذف">✕</button>
+                      ${canCurrentUserEdit() ? `
+                        <button type="button" class="chip-btn no-print" data-edit-fixed="${esc(f.id)}" style="padding:3px 8px; font-size:0.72rem;">تعديل</button>
+                        <button type="button" class="icon-btn no-print" data-del-fixed="${esc(f.id)}" aria-label="حذف">✕</button>
+                      ` : ''}
                     </div>
                   </div>
                 `;
@@ -810,8 +980,10 @@
             <div class="list-actions">
               ${e.image ? `<button type="button" class="entry-thumb-btn no-print" data-view-img="${esc(e.id)}" title="عرض الصورة"><img src="${esc(e.image)}" alt="صورة" /></button>` : ''}
               <span class="tabular ${isInc ? 'c-income' : 'c-expense'}" style="font-weight:800;" dir="ltr">${isInc ? '+' : '-'}${money(e.amount).replace(' ر.س', '')} ر.س</span>
-              <button type="button" class="chip-btn no-print" data-edit="${esc(e.id)}" style="padding:4px 9px;">تعديل</button>
-              <button type="button" class="icon-btn no-print" data-del="${esc(e.id)}" aria-label="حذف">✕</button>
+              ${canCurrentUserEdit() ? `
+                <button type="button" class="chip-btn no-print" data-edit="${esc(e.id)}" style="padding:4px 9px;">تعديل</button>
+                <button type="button" class="icon-btn no-print" data-del="${esc(e.id)}" aria-label="حذف">✕</button>
+              ` : ''}
             </div>
           </div>
         `;
@@ -1356,9 +1528,10 @@
     const u = document.getElementById('loginUsername').value.trim().toLowerCase();
     const p = document.getElementById('loginPassword').value.trim();
     const errBox = document.getElementById('authError');
-    if (u === authConfig.username.trim().toLowerCase() && p === authConfig.password) {
-      unlockApp();
-      toast(`أهلاً بك يا ${authConfig.username}`);
+    const matched = authConfig.users.find(x => x.username.trim().toLowerCase() === u && x.password === p);
+    if (matched) {
+      unlockApp(matched.id);
+      toast(`أهلاً بك يا ${matched.username}`);
     } else {
       errBox.textContent = 'اسم المستخدم أو كلمة السر غير صحيحة';
       errBox.classList.remove('hidden');
@@ -1382,26 +1555,65 @@
   });
 
   document.getElementById('saveProfileBtn').addEventListener('click', () => {
-    const storeName = document.getElementById('profileStoreName').value.trim() || 'تسالي فاهم';
-    const username = document.getElementById('profileUsername').value.trim();
+    const user = getCurrentUser();
+    if (!user) return;
+    const isAdmin = user.role === 'admin';
     const newPass = document.getElementById('profileNewPassword').value.trim();
-    if (!username) {
-      toast('اكتب اسم المستخدم');
-      return;
+
+    if (isAdmin) {
+      const storeName = document.getElementById('profileStoreName').value.trim() || 'تسالي فاهم';
+      const username = document.getElementById('profileUsername').value.trim();
+      if (!username) {
+        toast('اكتب اسم المستخدم');
+        return;
+      }
+      authConfig.storeName = storeName;
+      user.username = username;
     }
-    authConfig.storeName = storeName;
-    authConfig.username = username;
-    if (newPass) authConfig.password = newPass;
+    if (newPass) user.password = newPass;
     safeSet(AUTH_KEY, authConfig);
+    syncUsersToCloud();
     applyStoreBrand();
     updateProfileModalUI();
     document.getElementById('profileModal').classList.add('hidden');
     toast('تم حفظ إعدادات الحساب');
   });
 
+  document.getElementById('addUserBtn').addEventListener('click', () => {
+    if (!isCurrentUserAdmin()) return;
+    const username = document.getElementById('newUserUsername').value.trim();
+    const password = document.getElementById('newUserPassword').value.trim();
+    const canEdit = document.getElementById('newUserCanEdit').value === '1';
+    if (!username || !password) {
+      toast('اكتب اسم المستخدم وكلمة السر');
+      return;
+    }
+    if (authConfig.users.some(u => u.username.trim().toLowerCase() === username.toLowerCase())) {
+      toast('اسم المستخدم موجود مسبقاً');
+      return;
+    }
+    authConfig.users.push({
+      id: `usr_${uid()}`,
+      username,
+      password,
+      role: 'user',
+      canEdit,
+      bioCredId: ''
+    });
+    safeSet(AUTH_KEY, authConfig);
+    syncUsersToCloud();
+    document.getElementById('newUserUsername').value = '';
+    document.getElementById('newUserPassword').value = '';
+    document.getElementById('newUserCanEdit').value = '0';
+    renderUsersList();
+    toast(`تمت إضافة ${username} بنجاح`);
+  });
+
   document.getElementById('registerBioBtn').addEventListener('click', registerBiometric);
   document.getElementById('removeBioBtn').addEventListener('click', () => {
-    authConfig.bioCredId = '';
+    const user = getCurrentUser();
+    if (!user) return;
+    user.bioCredId = '';
     safeSet(AUTH_KEY, authConfig);
     updateProfileModalUI();
     updateAuthScreenUI();

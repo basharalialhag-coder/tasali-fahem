@@ -1109,4 +1109,73 @@ tr:last-child td {
   background: var(--surface);
 }
 
+/* Viewer Mode & Users Management */
+.viewer-strip {
+  background: var(--fixed-bg);
+  color: var(--fixed);
+  border-color: color-mix(in srgb, var(--fixed) 35%, var(--border));
+  font-weight: 800;
+  justify-content: center;
+}
+
+.users-section {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.users-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+
+.users-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.user-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.role-badge {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.role-badge.can-edit {
+  background: var(--income-bg);
+  color: var(--income);
+  border-color: transparent;
+}
+
+.user-add-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px dashed var(--border);
+}
+
+
 

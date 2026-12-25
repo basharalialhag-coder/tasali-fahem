@@ -386,6 +386,35 @@
           <button id="removeBioBtn" type="button" class="btn-secondary hidden" style="color:var(--expense);">إلغاء</button>
         </div>
       </div>
+
+      <!-- Admin: Manage Users -->
+      <div id="adminUsersSection" class="users-section hidden">
+        <div class="users-head">
+          <strong>المستخدمون والصلاحيات</strong>
+          <span class="list-meta">أضف مستخدماً للمشاهدة أو التعديل</span>
+        </div>
+        <div id="usersList" class="users-list"></div>
+        <div class="user-add-box">
+          <div class="field-row">
+            <div class="field">
+              <label for="newUserUsername">اسم المستخدم الجديد</label>
+              <input id="newUserUsername" type="text" dir="ltr" maxlength="30" placeholder="مثلاً: fahad" class="input" />
+            </div>
+            <div class="field">
+              <label for="newUserPassword">كلمة السر</label>
+              <input id="newUserPassword" type="text" dir="ltr" maxlength="30" placeholder="1234" class="input tabular" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="newUserCanEdit">الصلاحية</label>
+            <select id="newUserCanEdit" class="input">
+              <option value="0">مشاهدة ومتابعة فقط (بدون تعديل)</option>
+              <option value="1">صلاحية كاملة (إضافة وتعديل وحذف)</option>
+            </select>
+          </div>
+          <button id="addUserBtn" type="button" class="btn-secondary" style="width:100%; font-weight:800;">+ إضافة مستخدم</button>
+        </div>
+      </div>
     </div>
   </div>
 
