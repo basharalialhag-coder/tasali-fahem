@@ -90,8 +90,13 @@
       </div>
     </header>
 
-    <!-- 4 Core Summary Cards -->
-    <section id="summaryCards" class="summary-grid"></section>
+    <!-- 4-Page Navigation -->
+    <nav id="mainNav" class="main-nav no-print" aria-label="أقسام التطبيق">
+      <button type="button" data-page="daily" class="nav-tab active">الحساب اليومي</button>
+      <button type="button" data-page="costs" class="nav-tab">العمال والتكاليف</button>
+      <button type="button" data-page="closure" class="nav-tab">التقفيل الشهري</button>
+      <button type="button" data-page="chart" class="nav-tab">الرسم البياني</button>
+    </nav>
 
     <!-- Demo strip -->
     <div id="demoNote" class="notice-strip no-print hidden">
@@ -99,10 +104,24 @@
       <button id="clearDemoBtn" type="button" class="link-danger">مسح والبدء من الصفر</button>
     </div>
 
-    <!-- Main 2 Simple Cards -->
-    <section class="forms-grid no-print">
-      <!-- 1) Daily Entry -->
-      <div class="card">
+    <!-- Viewer-only strip -->
+    <div id="viewerOnlyNote" class="notice-strip viewer-strip no-print hidden">
+      <span>وضع المشاهدة والمتابعة فقط — لا تملك صلاحية تعديل الأرقام.</span>
+    </div>
+
+    <!-- Closed-month strip -->
+    <div id="closedMonthNote" class="notice-strip closed-strip no-print hidden">
+      <span id="closedMonthText">هذا الشهر مقفل ومؤرشف بحساب مستقل.</span>
+      <button id="goClosureBtn" type="button" class="link-primary">إدارة التقفيل</button>
+    </div>
+
+    <!-- ==================== PAGE 1: DAILY ACCOUNT ==================== -->
+    <div id="pageDaily" class="app-page">
+      <!-- 4 Core Summary Cards -->
+      <section id="summaryCards" class="summary-grid"></section>
+
+      <!-- Daily Entry Form -->
+      <section id="dailyEntryCard" class="card no-print">
         <h2 class="card-title">إضافة دخل أو خرج يومي</h2>
 
         <div class="segmented">
@@ -139,101 +158,141 @@
         </div>
 
         <button id="addEntryBtn" type="button" class="btn-primary">حفظ</button>
-      </div>
+      </section>
 
-      <!-- 2) Structured Fixed Monthly Costs -->
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <h2 class="card-title">حاسبة التكاليف الثابتة</h2>
-            <div class="helper-note">أضف الإيجار السنوي أو العمال أو الكهرباء ونرتبها ونقسمها على الشهر تلقائياً</div>
+      <!-- Details -->
+      <section class="card">
+        <div class="card-head" style="flex-wrap:wrap;">
+          <h2 class="card-title">التفاصيل والحركات</h2>
+          <div class="seg-compact no-print">
+            <button type="button" data-view="daily" class="seg-btn view-btn">ملخص الأيام</button>
+            <button type="button" data-view="list" class="seg-btn view-btn">كل الحركات</button>
           </div>
-          <span id="fixedTotalBadge" class="badge-fixed tabular">0 ر.س / شهر</span>
         </div>
+        <div id="detailsContent"></div>
+      </section>
+    </div>
 
-        <div id="fixedList" class="fixed-list"></div>
-
-        <!-- Structured Fixed Cost Builder -->
-        <div class="fixed-builder">
-          <div class="segmented-4">
-            <button type="button" data-fcat="rent" class="seg-btn fcat-btn active-tab">إيجار</button>
-            <button type="button" data-fcat="workers" class="seg-btn fcat-btn">العمال</button>
-            <button type="button" data-fcat="utility" class="seg-btn fcat-btn">كهرباء / فواتير</button>
-            <button type="button" data-fcat="other" class="seg-btn fcat-btn">أخرى</button>
+    <!-- ==================== PAGE 2: WORKERS & FIXED COSTS ==================== -->
+    <div id="pageCosts" class="app-page hidden">
+      <div class="forms-grid">
+        <!-- Workers & Salaries -->
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">أسماء العمال ورواتبهم</h2>
+              <div class="helper-note">يحسب أيام الدوام والراتب المستحق لهذا الشهر تلقائياً</div>
+            </div>
+            <span id="workersTotalBadge" class="badge-fixed tabular">0 ر.س / شهر</span>
           </div>
 
-          <!-- Rent inputs -->
-          <div id="fcatRent" class="fcat-panel">
+          <div id="workersList" class="fixed-list"></div>
+
+          <div id="workerBuilder" class="fixed-builder no-print">
+            <div class="field">
+              <label for="workerName">اسم العامل</label>
+              <input id="workerName" type="text" maxlength="40" placeholder="مثلاً: أحمد محمد" class="input" />
+            </div>
             <div class="field-row">
               <div class="field">
-                <label for="rentAmount">مبلغ الإيجار (ر.س)</label>
-                <input id="rentAmount" type="number" step="0.01" min="0" inputmode="decimal" placeholder="مثلاً: 48000" class="input tabular" />
+                <label for="workerMonthlySalary">الراتب الشهري (ر.س)</label>
+                <input id="workerMonthlySalary" type="number" step="0.01" min="0" inputmode="decimal" placeholder="مثلاً: 1500" class="input tabular" />
               </div>
               <div class="field">
-                <label for="rentPeriod">نوع الدفع</label>
-                <select id="rentPeriod" class="input">
-                  <option value="annual">سنوي (÷ 12 شهر)</option>
-                  <option value="monthly">شهري مباشر</option>
+                <label for="workerStartDate">تاريخ بداية الدوام</label>
+                <input id="workerStartDate" type="date" class="input tabular" />
+              </div>
+            </div>
+            <div id="workerAddPreview" class="calc-preview hidden"></div>
+            <button id="addWorkerBtn" type="button" class="btn-primary" style="min-height:42px;">+ إضافة عامل</button>
+          </div>
+        </section>
+
+        <!-- Fixed Monthly Costs -->
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">التكاليف الثابتة</h2>
+              <div class="helper-note">الإيجار، الكهرباء، الماء، الإنترنت، والمدفوعات الحكومية</div>
+            </div>
+            <span id="fixedTotalBadge" class="badge-fixed tabular">0 ر.س / شهر</span>
+          </div>
+
+          <div id="fixedList" class="fixed-list"></div>
+
+          <div id="fixedBuilder" class="fixed-builder no-print">
+            <div class="field-row">
+              <div class="field">
+                <label for="fixedCategorySelect">التصنيف</label>
+                <select id="fixedCategorySelect" class="input">
+                  <option value="rent">الإيجار</option>
+                  <option value="electricity">الكهرباء</option>
+                  <option value="water">الماء</option>
+                  <option value="internet">الإنترنت</option>
+                  <option value="gov">المدفوعات الحكومية</option>
+                  <option value="other">تكاليف أخرى</option>
                 </select>
               </div>
-            </div>
-            <div id="rentPreview" class="calc-preview hidden"></div>
-          </div>
-
-          <!-- Workers inputs -->
-          <div id="fcatWorkers" class="fcat-panel hidden">
-            <div class="field-row">
               <div class="field">
-                <label for="workersCount">عدد العمال</label>
-                <input id="workersCount" type="number" step="1" min="1" inputmode="numeric" placeholder="مثلاً: 2" class="input tabular" />
-              </div>
-              <div class="field">
-                <label for="workerSalary">راتب العامل الواحد (شهرياً)</label>
-                <input id="workerSalary" type="number" step="0.01" min="0" inputmode="decimal" placeholder="مثلاً: 1500" class="input tabular" />
-              </div>
-            </div>
-            <div id="workersPreview" class="calc-preview hidden"></div>
-          </div>
-
-          <!-- Utility / Other inputs -->
-          <div id="fcatGeneral" class="fcat-panel hidden">
-            <div class="field">
-              <label for="fixedName">اسم التكلفة</label>
-              <input id="fixedName" type="text" maxlength="40" placeholder="مثلاً: كهرباء، ماء، نت، صيانة..." class="input" />
-            </div>
-            <div class="field-row">
-              <div class="field">
-                <label for="fixedAmount">المبلغ (ر.س)</label>
-                <input id="fixedAmount" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0" class="input tabular" />
-              </div>
-              <div class="field">
-                <label for="fixedPeriod">التكرار</label>
-                <select id="fixedPeriod" class="input">
+                <label for="fixedPeriodSelect">الدفع</label>
+                <select id="fixedPeriodSelect" class="input">
                   <option value="monthly">شهري</option>
                   <option value="annual">سنوي (÷ 12 شهر)</option>
                 </select>
               </div>
             </div>
-            <div id="generalPreview" class="calc-preview hidden"></div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="fixedName">البيان / الوصف</label>
+                <input id="fixedName" type="text" maxlength="40" placeholder="مثلاً: إيجار المحل" class="input" />
+              </div>
+              <div class="field">
+                <label for="fixedAmount">المبلغ (ر.س)</label>
+                <input id="fixedAmount" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0" class="input tabular" />
+              </div>
+            </div>
+
+            <div id="fixedAddPreview" class="calc-preview hidden"></div>
+            <button id="addFixedBtn" type="button" class="btn-primary" style="min-height:42px;">إضافة وترتيب التكلفة</button>
           </div>
-
-          <button id="addFixedBtn" type="button" class="btn-primary" style="min-height:42px;">إضافة وترتيب التكلفة</button>
-        </div>
+        </section>
       </div>
-    </section>
+    </div>
 
-    <!-- Details -->
-    <section class="card">
-      <div class="card-head" style="flex-wrap:wrap;">
-        <h2 class="card-title">التفاصيل والحسابات</h2>
-        <div class="seg-compact no-print">
-          <button type="button" data-view="daily" class="seg-btn view-btn">ملخص الأيام</button>
-          <button type="button" data-view="months" class="seg-btn view-btn">حساب الشهور</button>
-          <button type="button" data-view="list" class="seg-btn view-btn">كل الحركات</button>
+    <!-- ==================== PAGE 3: MONTHLY CLOSURE & ARCHIVE ==================== -->
+    <div id="pageClosure" class="app-page hidden">
+      <section id="closureCurrentCard" class="card"></section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">أرشيف وحسابات الشهور المستقلة</h2>
+            <div class="helper-note">كل شهر مقفل يُحفظ بحسابه المستقل تماماً ولا يتأثر بتعديلات الشهور الأخرى</div>
+          </div>
         </div>
-      </div>
-      <div id="detailsContent"></div>
-    </section>
+        <div id="closureArchiveList"></div>
+      </section>
+    </div>
+
+    <!-- ==================== PAGE 4: MONTHLY PROFIT/LOSS CHART ==================== -->
+    <div id="pageChart" class="app-page hidden">
+      <section id="chartSummaryStrip" class="summary-grid"></section>
+      <section class="card">
+        <div class="card-head" style="flex-wrap:wrap;">
+          <div>
+            <h2 class="card-title">الرسم البياني الشهري للربح والخسارة</h2>
+            <div class="helper-note">مقارنة المبيعات والمصاريف وصافي الربح أو الخسارة لكل شهر</div>
+          </div>
+          <div class="chart-legend">
+            <span><i class="dot-inc"></i> الدخل</span>
+            <span><i class="dot-exp"></i> المصاريف</span>
+            <span><i class="dot-net"></i> الصافي</span>
+          </div>
+        </div>
+        <div id="chartContainer" class="chart-wrap"></div>
+      </section>
+    </div>
 
     <!-- Footer -->
     <footer class="app-footer no-print">
@@ -338,6 +397,39 @@
       </div>
       <div id="editFixedPreview" class="calc-preview"></div>
       <button id="editFixedSaveBtn" type="button" class="btn-primary">حفظ التعديل</button>
+    </div>
+  </div>
+
+  <!-- Modal: Edit Worker -->
+  <div id="editWorkerModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>تعديل بيانات العامل</h3>
+        <button type="button" id="editWorkerCloseBtn" class="icon-btn">✕</button>
+      </div>
+      <div class="field">
+        <label for="editWorkerName">اسم العامل</label>
+        <input id="editWorkerName" type="text" maxlength="40" class="input" />
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="editWorkerSalaryInput">الراتب الشهري (ر.س)</label>
+          <input id="editWorkerSalaryInput" type="number" step="0.01" min="0" inputmode="decimal" class="input tabular" />
+        </div>
+        <div class="field">
+          <label for="editWorkerStartDate">تاريخ بداية الدوام</label>
+          <input id="editWorkerStartDate" type="date" class="input tabular" />
+        </div>
+      </div>
+      <div class="field">
+        <label for="editWorkerStatus">الحالة</label>
+        <select id="editWorkerStatus" class="input">
+          <option value="active">نشط (على رأس العمل)</option>
+          <option value="inactive">متوقف / مجاز</option>
+        </select>
+      </div>
+      <div id="editWorkerPreview" class="calc-preview"></div>
+      <button id="editWorkerSaveBtn" type="button" class="btn-primary">حفظ التعديل</button>
     </div>
   </div>
 

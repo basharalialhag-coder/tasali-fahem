@@ -10,13 +10,39 @@
 
   const FIXED_CATS = {
     rent: { label: 'الإيجار', order: 1 },
-    workers: { label: 'العمال والرواتب', order: 2 },
-    utility: { label: 'الكهرباء والفواتير', order: 3 },
-    other: { label: 'تكاليف ثابتة أخرى', order: 4 }
+    electricity: { label: 'الكهرباء', order: 2 },
+    water: { label: 'الماء', order: 3 },
+    internet: { label: 'الإنترنت', order: 4 },
+    gov: { label: 'المدفوعات الحكومية', order: 5 },
+    other: { label: 'تكاليف أخرى', order: 6 }
   };
 
   function round2(n) {
     return Math.round((Number(n) || 0) * 100) / 100;
+  }
+
+  function daysInMonth(mk) {
+    const [y, m] = String(mk).split('-').map(Number);
+    if (!y || !m) return 30;
+    return new Date(y, m, 0).getDate();
+  }
+
+  function calcWorkerForMonth(w, mk) {
+    const totalDays = daysInMonth(mk);
+    if (!w || w.active === false) return { totalDays, workedDays: 0, due: 0 };
+    const salary = Number(w.salary) || 0;
+    const startDate = String(w.startDate || '');
+    const startMonth = monthOf(startDate);
+    if (!startDate || startMonth < mk) {
+      return { totalDays, workedDays: totalDays, due: round2(salary) };
+    }
+    if (startMonth > mk) {
+      return { totalDays, workedDays: 0, due: 0 };
+    }
+    const startDay = Math.min(totalDays, Math.max(1, Number(startDate.split('-')[2]) || 1));
+    const workedDays = Math.max(0, totalDays - startDay + 1);
+    const due = round2((salary * workedDays) / totalDays);
+    return { totalDays, workedDays, due };
   }
 
   function loadAuthConfig() {
@@ -52,8 +78,10 @@
     if (f && f.category && FIXED_CATS[f.category]) return f.category;
     const n = String(f?.name || '');
     if (n.includes('إيجار') || n.includes('ايجار')) return 'rent';
-    if (n.includes('راتب') || n.includes('رواتب') || n.includes('عامل') || n.includes('عمال')) return 'workers';
-    if (n.includes('كهرباء') || n.includes('ماء') || n.includes('نت') || n.includes('غاز') || n.includes('فاتور')) return 'utility';
+    if (n.includes('كهرباء')) return 'electricity';
+    if (n.includes('ماء') || n.includes('مياه')) return 'water';
+    if (n.includes('نت') || n.includes('إنترنت') || n.includes('انترنت')) return 'internet';
+    if (n.includes('حكوم') || n.includes('رخص') || n.includes('بلدي') || n.includes('تأمين') || n.includes('إقام') || n.includes('اقام')) return 'gov';
     return 'other';
   }
 
@@ -128,16 +156,19 @@
       isDemo: true,
       entries,
       fixed: [
-        { id: 'demo_f1', name: 'إيجار المحل', amount: 4000, updatedAt: Date.now() },
-        { id: 'demo_f2', name: 'رواتب', amount: 2200, updatedAt: Date.now() },
-        { id: 'demo_f3', name: 'كهرباء', amount: 600, updatedAt: Date.now() },
-        { id: 'demo_f4', name: 'نت', amount: 150, updatedAt: Date.now() }
-      ]
+        { id: 'demo_f1', category: 'rent', name: 'إيجار المحل', amount: 4000, updatedAt: Date.now() },
+        { id: 'demo_f3', category: 'electricity', name: 'كهرباء', amount: 600, updatedAt: Date.now() },
+        { id: 'demo_f4', category: 'internet', name: 'إنترنت', amount: 150, updatedAt: Date.now() }
+      ],
+      workers: [
+        { id: 'demo_w1', name: 'أحمد (عامل)', salary: 1800, startDate: `${mk}-01`, active: true, updatedAt: Date.now() }
+      ],
+      closures: {}
     };
   }
 
   function makeEmpty() {
-    return { isDemo: false, entries: [], fixed: [] };
+    return { isDemo: false, entries: [], fixed: [], workers: [], closures: {} };
   }
 
   function safeGet(key) {
@@ -179,7 +210,11 @@
 
   function loadData() {
     const saved = safeGet(STORAGE_KEY);
-    if (saved && Array.isArray(saved.entries) && Array.isArray(saved.fixed)) return saved;
+    if (saved && Array.isArray(saved.entries) && Array.isArray(saved.fixed)) {
+      if (!Array.isArray(saved.workers)) saved.workers = [];
+      if (!saved.closures || typeof saved.closures !== 'object') saved.closures = {};
+      return saved;
+    }
     const syncActive = syncConfig.dbUrl && syncConfig.syncCode;
     const init = syncActive ? makeEmpty() : makeDemo();
     safeSet(STORAGE_KEY, init);
@@ -194,6 +229,7 @@
   let isSyncing = false;
 
   let activeMonth = monthOf(todayISO());
+  let activePage = 'daily';
   let entryType = 'income';
   let detailView = 'daily';
   let editingId = null;
@@ -201,10 +237,44 @@
   let pendingConfirm = null;
   let deferredInstallPrompt = null;
   let authConfig = loadAuthConfig();
-  let fixedCategory = 'rent';
   let editingFixedId = null;
+  let editingWorkerId = null;
   let pendingEntryImage = '';
   let pendingEditImage = '';
+
+  function getMonthSummary(mk) {
+    const closure = state.closures && state.closures[mk];
+    if (closure) {
+      return {
+        isClosed: true,
+        income: Number(closure.income) || 0,
+        expense: Number(closure.expense) || 0,
+        workersTotal: Number(closure.workersTotal) || 0,
+        fixedTotal: Number(closure.fixedTotal) || 0,
+        totalFixedAndWorkers: round2((Number(closure.workersTotal) || 0) + (Number(closure.fixedTotal) || 0)),
+        netProfit: Number(closure.netProfit) || 0,
+        closedAt: closure.closedAt || 0,
+        workersSnapshot: Array.isArray(closure.workersSnapshot) ? closure.workersSnapshot : [],
+        fixedSnapshot: Array.isArray(closure.fixedSnapshot) ? closure.fixedSnapshot : []
+      };
+    }
+    const mEntries = state.entries.filter(e => monthOf(e.date) === mk);
+    const income = round2(mEntries.filter(e => e.type === 'income').reduce((s, e) => s + (Number(e.amount) || 0), 0));
+    const expense = round2(mEntries.filter(e => e.type === 'expense').reduce((s, e) => s + (Number(e.amount) || 0), 0));
+    const workersTotal = round2((state.workers || []).reduce((s, w) => s + calcWorkerForMonth(w, mk).due, 0));
+    const fixedTotal = round2((state.fixed || []).reduce((s, f) => s + (Number(f.amount) || 0), 0));
+    const totalFixedAndWorkers = round2(workersTotal + fixedTotal);
+    const netProfit = round2(income - expense - totalFixedAndWorkers);
+    return {
+      isClosed: false,
+      income,
+      expense,
+      workersTotal,
+      fixedTotal,
+      totalFixedAndWorkers,
+      netProfit
+    };
+  }
   let toastTimer = null;
 
   function compressImage(file, maxSide = 900, quality = 0.68) {
@@ -297,19 +367,17 @@
   function applyPermissionsUI() {
     const canEdit = canCurrentUserEdit();
     const isAdmin = isCurrentUserAdmin();
+    const isClosed = Boolean(state.closures && state.closures[activeMonth]);
     document.getElementById('viewerOnlyNote').classList.toggle('hidden', canEdit);
+    document.getElementById('closedMonthNote').classList.toggle('hidden', !isClosed);
 
-    // Daily entry form & fixed cost builder
-    const dailyCard = document.querySelector('.forms-grid .card:first-child');
-    if (dailyCard) dailyCard.classList.toggle('hidden', !canEdit);
-    const fixedBuilder = document.querySelector('.fixed-builder');
+    const dailyCard = document.getElementById('dailyEntryCard');
+    if (dailyCard) dailyCard.classList.toggle('hidden', !canEdit || isClosed);
+    const workerBuilder = document.getElementById('workerBuilder');
+    if (workerBuilder) workerBuilder.classList.toggle('hidden', !canEdit);
+    const fixedBuilder = document.getElementById('fixedBuilder');
     if (fixedBuilder) fixedBuilder.classList.toggle('hidden', !canEdit);
-    const formsGrid = document.querySelector('.forms-grid');
-    if (formsGrid) {
-      formsGrid.style.gridTemplateColumns = canEdit ? '' : '1fr';
-    }
 
-    // Footer destructive/import buttons & sync pill
     document.getElementById('resetBtn').classList.toggle('hidden', !canEdit);
     const importLabel = document.getElementById('importJsonInput')?.closest('label');
     if (importLabel) importLabel.classList.toggle('hidden', !canEdit);
@@ -651,32 +719,47 @@
         const remoteFixed = remote.fixed && typeof remote.fixed === 'object'
           ? Object.values(remote.fixed).filter(x => x && x.id)
           : [];
+        const remoteWorkers = remote.workers && typeof remote.workers === 'object'
+          ? Object.values(remote.workers).filter(x => x && x.id)
+          : [];
+        const remoteClosures = remote.closures && typeof remote.closures === 'object'
+          ? { ...remote.closures }
+          : {};
 
         // Preserve any ops queued while fetch was in flight
         const entryMap = new Map(remoteEntries.map(e => [e.id, e]));
         const fixedMap = new Map(remoteFixed.map(f => [f.id, f]));
+        const workerMap = new Map(remoteWorkers.map(w => [w.id, w]));
         Object.entries(pendingOps).forEach(([k, op]) => {
           const [col, id] = k.split('/');
-          const target = col === 'entries' ? entryMap : fixedMap;
+          if (col === 'closures') {
+            if (op.op === 'del') delete remoteClosures[id];
+            else if (op.data) remoteClosures[id] = op.data;
+            return;
+          }
+          const target = col === 'entries' ? entryMap : (col === 'workers' ? workerMap : fixedMap);
           if (op.op === 'del') target.delete(id);
           else if (op.data) target.set(id, op.data);
         });
 
         const nextEntries = Array.from(entryMap.values());
         const nextFixed = Array.from(fixedMap.values());
+        const nextWorkers = Array.from(workerMap.values());
 
         const changed = JSON.stringify(state.entries) !== JSON.stringify(nextEntries)
           || JSON.stringify(state.fixed) !== JSON.stringify(nextFixed)
+          || JSON.stringify(state.workers || []) !== JSON.stringify(nextWorkers)
+          || JSON.stringify(state.closures || {}) !== JSON.stringify(remoteClosures)
           || state.isDemo;
 
         if (changed) {
-          state = { isDemo: false, entries: nextEntries, fixed: nextFixed };
+          state = { isDemo: false, entries: nextEntries, fixed: nextFixed, workers: nextWorkers, closures: remoteClosures };
           saveLocal();
           render();
         }
       } else {
         // Cloud is empty: if we have non-demo local entries, push them once
-        if (!state.isDemo && (state.entries.length || state.fixed.length)) {
+        if (!state.isDemo && (state.entries.length || state.fixed.length || (state.workers && state.workers.length))) {
           await pushAllLocalToCloud();
         }
       }
@@ -697,6 +780,8 @@
     state.entries.forEach(e => { entriesObj[e.id] = e; });
     const fixedObj = {};
     state.fixed.forEach(f => { fixedObj[f.id] = f; });
+    const workersObj = {};
+    (state.workers || []).forEach(w => { workersObj[w.id] = w; });
     const usersPayload = {
       storeName: authConfig.storeName || 'تسالي فاهم',
       list: authConfig.users.map(u => ({
@@ -710,7 +795,14 @@
     const res = await fetch(`${basePath()}.json`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entries: entriesObj, fixed: fixedObj, users: usersPayload, updatedAt: Date.now() })
+      body: JSON.stringify({
+        entries: entriesObj,
+        fixed: fixedObj,
+        workers: workersObj,
+        closures: state.closures || {},
+        users: usersPayload,
+        updatedAt: Date.now()
+      })
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
   }
@@ -732,102 +824,119 @@
     toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
   }
 
-  function confirmAction(msg, fn) {
+  function confirmAction(msg, fn, okLabel = 'نعم، مسح') {
     document.getElementById('confirmMsg').textContent = msg;
+    document.getElementById('confirmOkBtn').textContent = okLabel;
     pendingConfirm = fn;
     document.getElementById('confirmModal').classList.remove('hidden');
   }
 
-  function render() {
-    document.getElementById('monthLabel').textContent = formatMonth(activeMonth);
+  function renderWorkersList(summary) {
+    const badge = document.getElementById('workersTotalBadge');
+    const wrap = document.getElementById('workersList');
+    const workers = summary.isClosed ? summary.workersSnapshot : (state.workers || []);
+    badge.textContent = `${money(summary.workersTotal)} / شهر`;
 
-    const monthEntries = state.entries.filter(e => monthOf(e.date) === activeMonth);
-    const totalIncome = monthEntries.filter(e => e.type === 'income').reduce((s, e) => s + (Number(e.amount) || 0), 0);
-    const totalExpense = monthEntries.filter(e => e.type === 'expense').reduce((s, e) => s + (Number(e.amount) || 0), 0);
-    const totalFixed = state.fixed.reduce((s, f) => s + (Number(f.amount) || 0), 0);
-    const profit = totalIncome - totalExpense - totalFixed;
-    const isPos = profit >= 0;
+    if (!workers.length) {
+      wrap.innerHTML = `<div class="empty-state">لا يوجد عمال مسجلون بعد. أضف اسم العامل وراتبه وتاريخ بداية دوامه بالأسفل.</div>`;
+      return;
+    }
 
-    document.getElementById('summaryCards').innerHTML = `
-      <div class="stat-card">
-        <span class="stat-label">الدخل (المبيعات)</span>
-        <span class="stat-value tabular c-income">${money(totalIncome)}</span>
-      </div>
-      <div class="stat-card">
-        <span class="stat-label">الخرج (المشتريات)</span>
-        <span class="stat-value tabular c-expense">${money(totalExpense)}</span>
-      </div>
-      <div class="stat-card">
-        <span class="stat-label">التكاليف الثابتة</span>
-        <span class="stat-value tabular c-fixed">${money(totalFixed)}</span>
-      </div>
-      <div class="stat-card ${isPos ? 'profit-pos' : 'profit-neg'}">
-        <span class="stat-label">الربح الصافي</span>
-        <span class="stat-value tabular ${isPos ? 'c-income' : 'c-expense'}">${money(profit)}</span>
-      </div>
-    `;
+    const canEdit = canCurrentUserEdit() && !summary.isClosed;
+    wrap.innerHTML = workers.map(w => {
+      const calc = summary.isClosed
+        ? { workedDays: w.workedDays, totalDays: w.totalDays, due: w.due }
+        : calcWorkerForMonth(w, activeMonth);
+      const inactiveTag = w.active === false ? ' • متوقف' : '';
+      return `
+        <div class="fixed-item">
+          <div class="fixed-item-info">
+            <span class="fixed-name">${esc(w.name)}${inactiveTag}</span>
+            <span class="fixed-sub tabular">بداية: ${esc(w.startDate || '-')} • داوم ${calc.workedDays}/${calc.totalDays} يوم (الراتب: ${money(w.salary)})</span>
+          </div>
+          <div class="fixed-right">
+            <span class="fixed-amt tabular">${money(calc.due)}</span>
+            ${canEdit ? `
+              <button type="button" class="chip-btn no-print" data-edit-worker="${esc(w.id)}" style="padding:3px 8px; font-size:0.72rem;">تعديل</button>
+              <button type="button" class="icon-btn no-print" data-del-worker="${esc(w.id)}" aria-label="حذف">✕</button>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
 
-    document.getElementById('demoNote').classList.toggle('hidden', !state.isDemo);
+    if (canEdit) {
+      wrap.querySelectorAll('[data-edit-worker]').forEach(btn => {
+        btn.addEventListener('click', () => openEditWorker(btn.dataset.editWorker));
+      });
+      wrap.querySelectorAll('[data-del-worker]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.delWorker;
+          state.workers = (state.workers || []).filter(w => w.id !== id);
+          saveLocal();
+          queueOp('workers', id, 'del');
+          render();
+          toast('تم حذف العامل');
+        });
+      });
+    }
+  }
 
-    document.querySelectorAll('.type-btn').forEach(btn => {
-      btn.className = 'seg-btn type-btn';
-      if (btn.dataset.type === entryType) {
-        btn.classList.add(entryType === 'income' ? 'active-income' : 'active-expense');
-      }
+  function renderFixedList(summary) {
+    const fixedItems = summary.isClosed ? summary.fixedSnapshot : (state.fixed || []);
+    document.getElementById('fixedTotalBadge').textContent = `${money(summary.fixedTotal)} / شهر`;
+    const fxWrap = document.getElementById('fixedList');
+    if (!fixedItems.length) {
+      fxWrap.innerHTML = `<div class="empty-state">أضف الإيجار، الكهرباء، الماء، الإنترنت، والمدفوعات الحكومية من الأسفل.</div>`;
+      return;
+    }
+
+    const grouped = { rent: [], electricity: [], water: [], internet: [], gov: [], other: [] };
+    fixedItems.forEach(f => {
+      const cat = inferFixedCategory(f);
+      (grouped[cat] || grouped.other).push(f);
     });
 
-    // Fixed list (grouped & sorted by category)
-    document.getElementById('fixedTotalBadge').textContent = `${money(totalFixed)} / شهر`;
-    const fxWrap = document.getElementById('fixedList');
-    if (!state.fixed.length) {
-      fxWrap.innerHTML = `<div class="empty-state">أضف الإيجار السنوي، العمال ورواتبهم، الكهرباء أو أي تكلفة ثابتة من الأسفل.</div>`;
-    } else {
-      const grouped = { rent: [], workers: [], utility: [], other: [] };
-      state.fixed.forEach(f => {
-        const cat = inferFixedCategory(f);
-        grouped[cat].push(f);
-      });
-
-      const groupHtml = Object.keys(FIXED_CATS)
-        .sort((a, b) => FIXED_CATS[a].order - FIXED_CATS[b].order)
-        .filter(cat => grouped[cat].length > 0)
-        .map(cat => {
-          const items = grouped[cat];
-          const catSum = items.reduce((s, x) => s + (Number(x.amount) || 0), 0);
-          return `
-            <div class="fixed-group">
-              <div class="fixed-group-title">
-                <span>${FIXED_CATS[cat].label}</span>
-                <span class="tabular">${money(catSum)}</span>
-              </div>
-              ${items.map(f => {
-                let sub = '';
-                if (cat === 'workers' && f.workerCount && f.workerSalary) {
-                  sub = `${f.workerCount} عمال × ${money(f.workerSalary)} شهرياً`;
-                } else if (f.billing === 'annual' && f.rawAmount) {
-                  sub = `${money(f.rawAmount)} سنوياً ÷ 12`;
-                }
-                return `
-                  <div class="fixed-item">
-                    <div class="fixed-item-info">
-                      <span class="fixed-name">${esc(f.name)}</span>
-                      ${sub ? `<span class="fixed-sub tabular">${esc(sub)}</span>` : ''}
-                    </div>
-                    <div class="fixed-right">
-                      <span class="fixed-amt tabular">${money(f.amount)}</span>
-                      ${canCurrentUserEdit() ? `
-                        <button type="button" class="chip-btn no-print" data-edit-fixed="${esc(f.id)}" style="padding:3px 8px; font-size:0.72rem;">تعديل</button>
-                        <button type="button" class="icon-btn no-print" data-del-fixed="${esc(f.id)}" aria-label="حذف">✕</button>
-                      ` : ''}
-                    </div>
-                  </div>
-                `;
-              }).join('')}
+    const canEdit = canCurrentUserEdit() && !summary.isClosed;
+    const groupHtml = Object.keys(FIXED_CATS)
+      .sort((a, b) => FIXED_CATS[a].order - FIXED_CATS[b].order)
+      .filter(cat => grouped[cat].length > 0)
+      .map(cat => {
+        const items = grouped[cat];
+        const catSum = items.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+        return `
+          <div class="fixed-group">
+            <div class="fixed-group-title">
+              <span>${FIXED_CATS[cat].label}</span>
+              <span class="tabular">${money(catSum)}</span>
             </div>
-          `;
-        }).join('');
+            ${items.map(f => {
+              let sub = '';
+              if (f.billing === 'annual' && f.rawAmount) {
+                sub = `${money(f.rawAmount)} سنوياً ÷ 12`;
+              }
+              return `
+                <div class="fixed-item">
+                  <div class="fixed-item-info">
+                    <span class="fixed-name">${esc(f.name)}</span>
+                    ${sub ? `<span class="fixed-sub tabular">${esc(sub)}</span>` : ''}
+                  </div>
+                  <div class="fixed-right">
+                    <span class="fixed-amt tabular">${money(f.amount)}</span>
+                    ${canEdit ? `
+                      <button type="button" class="chip-btn no-print" data-edit-fixed="${esc(f.id)}" style="padding:3px 8px; font-size:0.72rem;">تعديل</button>
+                      <button type="button" class="icon-btn no-print" data-del-fixed="${esc(f.id)}" aria-label="حذف">✕</button>
+                    ` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      }).join('');
 
-      fxWrap.innerHTML = groupHtml;
+    fxWrap.innerHTML = groupHtml;
+    if (canEdit) {
       fxWrap.querySelectorAll('[data-edit-fixed]').forEach(btn => {
         btn.addEventListener('click', () => openEditFixed(btn.dataset.editFixed));
       });
@@ -842,89 +951,319 @@
         });
       });
     }
+  }
 
-    // View toggle
+  function renderClosurePage(summary) {
+    const card = document.getElementById('closureCurrentCard');
+    const isPos = summary.netProfit >= 0;
+    const canEdit = canCurrentUserEdit();
+    const closedDate = summary.closedAt
+      ? new Date(summary.closedAt).toLocaleDateString('ar-SA')
+      : '';
+
+    card.innerHTML = `
+      <div class="card-head" style="flex-wrap:wrap;">
+        <div>
+          <h2 class="card-title">تقفيل وأرشفة شهر ${formatMonth(activeMonth)}</h2>
+          <div class="helper-note">${summary.isClosed ? `تم التقفيل والأرشفة بتاريخ ${closedDate} — حساب مستقل تماماً` : 'الشهر مفتوح حالياً — عند التقفيل تُحفظ أرقامه بشكل مستقل'}</div>
+        </div>
+        <span class="status-badge ${summary.isClosed ? 'closed' : 'open'}">${summary.isClosed ? 'مقفل ومؤرشف' : 'مفتوح'}</span>
+      </div>
+
+      <div class="closure-grid">
+        <div class="closure-stat">
+          <span>المبيعات (الدخل)</span>
+          <strong class="tabular c-income">${money(summary.income)}</strong>
+        </div>
+        <div class="closure-stat">
+          <span>المشتريات (الخرج)</span>
+          <strong class="tabular c-expense">${money(summary.expense)}</strong>
+        </div>
+        <div class="closure-stat">
+          <span>رواتب العمال</span>
+          <strong class="tabular c-fixed">${money(summary.workersTotal)}</strong>
+        </div>
+        <div class="closure-stat">
+          <span>التكاليف الثابتة</span>
+          <strong class="tabular c-fixed">${money(summary.fixedTotal)}</strong>
+        </div>
+        <div class="closure-stat">
+          <span>${isPos ? 'صافي الربح' : 'صافي الخسارة'}</span>
+          <strong class="tabular ${isPos ? 'c-income' : 'c-expense'}">${money(summary.netProfit)}</strong>
+        </div>
+      </div>
+
+      <div class="modal-actions no-print" style="flex-wrap:wrap;">
+        ${!summary.isClosed && canEdit ? `
+          <button id="closeMonthBtn" type="button" class="btn-primary" style="flex:1; min-width:180px;">تقفيل وترحيل شهر ${formatMonth(activeMonth)}</button>
+        ` : ''}
+        ${summary.isClosed && canEdit ? `
+          <button id="reopenMonthBtn" type="button" class="btn-secondary">إعادة فتح الشهر</button>
+        ` : ''}
+        <button id="archiveMonthJsonBtn" type="button" class="btn-secondary">ترحيل أرشيف الشهر (ملف)</button>
+        <button id="archiveMonthCsvBtn" type="button" class="btn-secondary">تصدير Excel للشهر</button>
+      </div>
+    `;
+
+    const closeBtn = document.getElementById('closeMonthBtn');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', () => {
+        confirmAction(`هل تريد تقفيل وترحيل حساب شهر ${formatMonth(activeMonth)}؟ سيتم حفظ أرقامه بشكل مستقل.`, () => {
+          const workersSnapshot = (state.workers || []).map(w => {
+            const c = calcWorkerForMonth(w, activeMonth);
+            return { ...w, workedDays: c.workedDays, totalDays: c.totalDays, due: c.due };
+          });
+          const fixedSnapshot = (state.fixed || []).map(f => ({ ...f }));
+          const closureObj = {
+            month: activeMonth,
+            income: summary.income,
+            expense: summary.expense,
+            workersTotal: summary.workersTotal,
+            fixedTotal: summary.fixedTotal,
+            netProfit: summary.netProfit,
+            workersSnapshot,
+            fixedSnapshot,
+            closedAt: Date.now()
+          };
+          if (!state.closures) state.closures = {};
+          state.closures[activeMonth] = closureObj;
+          saveLocal();
+          queueOp('closures', activeMonth, 'put', closureObj);
+          render();
+          toast(`تم تقفيل وأرشفة شهر ${formatMonth(activeMonth)}`);
+        }, 'نعم، تقفيل');
+      });
+    }
+
+    const reopenBtn = document.getElementById('reopenMonthBtn');
+    if (reopenBtn) {
+      reopenBtn.addEventListener('click', () => {
+        confirmAction(`إعادة فتح شهر ${formatMonth(activeMonth)} للتعديل؟`, () => {
+          if (state.closures) delete state.closures[activeMonth];
+          saveLocal();
+          queueOp('closures', activeMonth, 'del');
+          render();
+          toast(`تمت إعادة فتح شهر ${formatMonth(activeMonth)}`);
+        }, 'نعم، إعادة فتح');
+      });
+    }
+
+    document.getElementById('archiveMonthJsonBtn').addEventListener('click', () => {
+      const mEntries = state.entries.filter(e => monthOf(e.date) === activeMonth);
+      const payload = {
+        month: activeMonth,
+        summary,
+        entries: mEntries,
+        exportedAt: new Date().toISOString()
+      };
+      downloadFile(`tasali-archive-${activeMonth}.json`, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+      toast(`تم ترحيل أرشيف ${formatMonth(activeMonth)}`);
+    });
+
+    document.getElementById('archiveMonthCsvBtn').addEventListener('click', () => {
+      document.getElementById('exportCsvBtn').click();
+    });
+
+    // Archive Table of all months
+    const monthSet = new Set([activeMonth, ...Object.keys(state.closures || {})]);
+    state.entries.forEach(e => {
+      const mk = monthOf(e.date);
+      if (mk && mk.length === 7) monthSet.add(mk);
+    });
+    const allMonths = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+
+    const archiveEl = document.getElementById('closureArchiveList');
+    archiveEl.innerHTML = `
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>الشهر</th>
+              <th>الحالة</th>
+              <th>المبيعات</th>
+              <th>المشتريات</th>
+              <th>الرواتب والثابتة</th>
+              <th>الصافي</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${allMonths.map(mk => {
+              const s = getMonthSummary(mk);
+              return `
+                <tr class="month-row-btn ${mk === activeMonth ? 'month-row-active' : ''}" data-pick-closure-month="${esc(mk)}">
+                  <td style="font-weight:800;">${formatMonth(mk)}</td>
+                  <td><span class="status-badge ${s.isClosed ? 'closed' : 'open'}">${s.isClosed ? 'مقفل' : 'مفتوح'}</span></td>
+                  <td class="tabular c-income" style="font-weight:700;">${money(s.income)}</td>
+                  <td class="tabular c-expense" style="font-weight:700;">${money(s.expense)}</td>
+                  <td class="tabular c-fixed" style="font-weight:700;">${money(s.totalFixedAndWorkers)}</td>
+                  <td class="tabular ${s.netProfit >= 0 ? 'c-income' : 'c-expense'}" style="font-weight:800;">${money(s.netProfit)}</td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    archiveEl.querySelectorAll('[data-pick-closure-month]').forEach(row => {
+      row.addEventListener('click', () => {
+        activeMonth = row.dataset.pickClosureMonth;
+        render();
+      });
+    });
+  }
+
+  function renderChartPage() {
+    const monthSet = new Set([activeMonth, ...Object.keys(state.closures || {})]);
+    state.entries.forEach(e => {
+      const mk = monthOf(e.date);
+      if (mk && mk.length === 7) monthSet.add(mk);
+    });
+    const monthsAsc = Array.from(monthSet).sort((a, b) => a.localeCompare(b)).slice(-12);
+    const data = monthsAsc.map(mk => {
+      const s = getMonthSummary(mk);
+      const totalOut = round2(s.expense + s.totalFixedAndWorkers);
+      return { mk, label: formatMonth(mk), inc: s.income, out: totalOut, net: s.netProfit };
+    });
+
+    const totalInc = data.reduce((s, d) => s + d.inc, 0);
+    const totalNet = data.reduce((s, d) => s + d.net, 0);
+    const best = data.reduce((b, d) => (!b || d.net > b.net ? d : b), null);
+
+    document.getElementById('chartSummaryStrip').innerHTML = `
+      <div class="stat-card">
+        <span class="stat-label">إجمالي المبيعات (${data.length} شهر)</span>
+        <span class="stat-value tabular c-income">${money(totalInc)}</span>
+      </div>
+      <div class="stat-card ${totalNet >= 0 ? 'profit-pos' : 'profit-neg'}">
+        <span class="stat-label">صافي الأرباح التراكمي</span>
+        <span class="stat-value tabular ${totalNet >= 0 ? 'c-income' : 'c-expense'}">${money(totalNet)}</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">أفضل شهر ربحاً</span>
+        <span class="stat-value tabular c-income" style="font-size:1rem;">${best ? `${best.label} (${money(best.net)})` : '-'}</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">الشهور المقفلة</span>
+        <span class="stat-value tabular c-fixed">${Object.keys(state.closures || {}).length} شهر</span>
+      </div>
+    `;
+
+    const wrap = document.getElementById('chartContainer');
+    if (!data.length) {
+      wrap.innerHTML = `<div class="empty-state">لا توجد بيانات كافية للرسم البياني بعد.</div>`;
+      return;
+    }
+
+    const colW = 88;
+    const padL = 18;
+    const padR = 18;
+    const width = Math.max(460, padL + padR + data.length * colW);
+    const height = 270;
+    const baseY = 185;
+    const maxPos = Math.max(100, ...data.map(d => Math.max(d.inc, d.out, d.net, 0)));
+    const maxNeg = Math.max(0, ...data.map(d => (d.net < 0 ? Math.abs(d.net) : 0)));
+    const posScale = 140 / maxPos;
+    const negScale = maxNeg > 0 ? Math.min(posScale, 46 / maxNeg) : posScale;
+
+    const barsSvg = data.map((d, idx) => {
+      const cx = padL + idx * colW + colW / 2;
+      const bw = 16;
+      const incH = Math.max(2, d.inc * posScale);
+      const outH = Math.max(2, d.out * posScale);
+      const netH = Math.max(2, Math.abs(d.net) * (d.net >= 0 ? posScale : negScale));
+      const netY = d.net >= 0 ? baseY - netH : baseY;
+      const netColor = d.net >= 0 ? 'var(--primary)' : 'var(--expense)';
+      const shortNet = Math.abs(d.net) >= 1000 ? `${(d.net / 1000).toFixed(1)}k` : String(Math.round(d.net));
+
+      return `
+        <g>
+          <rect x="${cx - 26}" y="${baseY - incH}" width="${bw}" height="${incH}" rx="4" fill="var(--income)" opacity="0.9">
+            <title>${d.label} - الدخل: ${money(d.inc)}</title>
+          </rect>
+          <rect x="${cx - 8}" y="${baseY - outH}" width="${bw}" height="${outH}" rx="4" fill="var(--expense)" opacity="0.85">
+            <title>${d.label} - المصاريف: ${money(d.out)}</title>
+          </rect>
+          <rect x="${cx + 10}" y="${netY}" width="${bw}" height="${netH}" rx="4" fill="${netColor}">
+            <title>${d.label} - الصافي: ${money(d.net)}</title>
+          </rect>
+          <text x="${cx + 18}" y="${d.net >= 0 ? netY - 5 : netY + netH + 12}" text-anchor="middle" font-size="10" font-weight="800" fill="${netColor}">${shortNet}</text>
+          <text x="${cx}" y="${height - 14}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--muted)">${esc(d.label)}</text>
+        </g>
+      `;
+    }).join('');
+
+    wrap.innerHTML = `
+      <svg viewBox="0 0 ${width} ${height}" class="chart-svg" role="img" aria-label="الرسم البياني الشهري للربح والخسارة">
+        <line x1="${padL}" y1="${baseY}" x2="${width - padR}" y2="${baseY}" stroke="var(--border)" stroke-width="1.5" />
+        ${barsSvg}
+      </svg>
+    `;
+  }
+
+  function render() {
+    document.getElementById('monthLabel').textContent = formatMonth(activeMonth);
+
+    // Active page tabs & visibility
+    document.querySelectorAll('.nav-tab').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.page === activePage);
+    });
+    document.getElementById('pageDaily').classList.toggle('hidden', activePage !== 'daily');
+    document.getElementById('pageCosts').classList.toggle('hidden', activePage !== 'costs');
+    document.getElementById('pageClosure').classList.toggle('hidden', activePage !== 'closure');
+    document.getElementById('pageChart').classList.toggle('hidden', activePage !== 'chart');
+
+    applyPermissionsUI();
+
+    const summary = getMonthSummary(activeMonth);
+    const isPos = summary.netProfit >= 0;
+
+    document.getElementById('summaryCards').innerHTML = `
+      <div class="stat-card">
+        <span class="stat-label">الدخل (المبيعات)</span>
+        <span class="stat-value tabular c-income">${money(summary.income)}</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">الخرج (المشتريات)</span>
+        <span class="stat-value tabular c-expense">${money(summary.expense)}</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">الرواتب والثابتة</span>
+        <span class="stat-value tabular c-fixed">${money(summary.totalFixedAndWorkers)}</span>
+      </div>
+      <div class="stat-card ${isPos ? 'profit-pos' : 'profit-neg'}">
+        <span class="stat-label">${isPos ? 'الربح الصافي' : 'صافي الخسارة'}</span>
+        <span class="stat-value tabular ${isPos ? 'c-income' : 'c-expense'}">${money(summary.netProfit)}</span>
+      </div>
+    `;
+
+    document.getElementById('demoNote').classList.toggle('hidden', !state.isDemo);
+
+    document.querySelectorAll('.type-btn').forEach(btn => {
+      btn.className = 'seg-btn type-btn';
+      if (btn.dataset.type === entryType) {
+        btn.classList.add(entryType === 'income' ? 'active-income' : 'active-expense');
+      }
+    });
+
+    // Page 2: Workers & Fixed Costs
+    renderWorkersList(summary);
+    renderFixedList(summary);
+
+    // Page 3: Closure & Archive
+    if (activePage === 'closure') renderClosurePage(summary);
+
+    // Page 4: Profit/Loss Chart
+    if (activePage === 'chart') renderChartPage();
+
+    // Page 1: Daily details
     document.querySelectorAll('.view-btn').forEach(btn => {
       btn.className = 'seg-btn view-btn';
       if (btn.dataset.view === detailView) btn.classList.add('active-tab');
     });
 
+    const monthEntries = state.entries.filter(e => monthOf(e.date) === activeMonth);
     const details = document.getElementById('detailsContent');
-
-    if (detailView === 'months') {
-      const monthSet = new Set([activeMonth]);
-      state.entries.forEach(e => {
-        const mk = monthOf(e.date);
-        if (mk && mk.length === 7) monthSet.add(mk);
-      });
-      const allMonths = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
-
-      let grandInc = 0;
-      let grandOut = 0;
-      let grandNet = 0;
-      const monthRows = allMonths.map(mk => {
-        const mEntries = state.entries.filter(e => monthOf(e.date) === mk);
-        const inc = mEntries.filter(e => e.type === 'income').reduce((s, e) => s + (Number(e.amount) || 0), 0);
-        const exp = mEntries.filter(e => e.type === 'expense').reduce((s, e) => s + (Number(e.amount) || 0), 0);
-        const net = inc - exp - totalFixed;
-        grandInc += inc;
-        grandOut += exp + totalFixed;
-        grandNet += net;
-        return { mk, inc, exp, fixed: totalFixed, net };
-      });
-
-      details.innerHTML = `
-        <div class="months-summary-strip">
-          <div class="months-mini-card">
-            <span>إجمالي الدخل (${allMonths.length} شهر)</span>
-            <strong class="tabular c-income">${money(grandInc)}</strong>
-          </div>
-          <div class="months-mini-card">
-            <span>إجمالي الخرج والثابتة</span>
-            <strong class="tabular c-expense">${money(grandOut)}</strong>
-          </div>
-          <div class="months-mini-card">
-            <span>صافي كل الشهور</span>
-            <strong class="tabular ${grandNet >= 0 ? 'c-income' : 'c-expense'}">${money(grandNet)}</strong>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>الشهر</th>
-                <th>الدخل</th>
-                <th>الخرج</th>
-                <th>الثابتة</th>
-                <th>صافي الشهر</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${monthRows.map(r => `
-                <tr class="month-row-btn ${r.mk === activeMonth ? 'month-row-active' : ''}" data-pick-month="${esc(r.mk)}">
-                  <td style="font-weight:800;">${formatMonth(r.mk)}</td>
-                  <td class="tabular c-income" style="font-weight:700;">${money(r.inc)}</td>
-                  <td class="tabular c-expense" style="font-weight:700;">${money(r.exp)}</td>
-                  <td class="tabular c-fixed" style="font-weight:700;">${money(r.fixed)}</td>
-                  <td class="tabular ${r.net >= 0 ? 'c-income' : 'c-expense'}" style="font-weight:800;">${money(r.net)}</td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-        </div>
-        <p class="helper-note" style="margin-top:8px;">اضغط على أي شهر لعرض تفاصيل أيامه وحركاته بالأعلى.</p>
-      `;
-
-      details.querySelectorAll('[data-pick-month]').forEach(row => {
-        row.addEventListener('click', () => {
-          activeMonth = row.dataset.pickMonth;
-          detailView = 'daily';
-          render();
-          toast(`تم عرض حساب شهر ${formatMonth(activeMonth)}`);
-        });
-      });
-      return;
-    }
 
     if (!monthEntries.length) {
       details.innerHTML = `<div class="empty-state">لا توجد بيانات مسجلة في ${formatMonth(activeMonth)} بعد.</div>`;
@@ -1175,148 +1514,190 @@
     toast(entryType === 'income' ? 'تم تسجيل الدخل' : 'تم تسجيل الخرج');
   });
 
-  function updateFixedBuilderUI() {
-    document.querySelectorAll('.fcat-btn').forEach(btn => {
-      btn.className = 'seg-btn fcat-btn';
-      if (btn.dataset.fcat === fixedCategory) btn.classList.add('active-tab');
-    });
-    document.getElementById('fcatRent').classList.toggle('hidden', fixedCategory !== 'rent');
-    document.getElementById('fcatWorkers').classList.toggle('hidden', fixedCategory !== 'workers');
-    document.getElementById('fcatGeneral').classList.toggle('hidden', fixedCategory !== 'utility' && fixedCategory !== 'other');
-    if (fixedCategory === 'utility') {
-      document.getElementById('fixedName').placeholder = 'مثلاً: كهرباء، ماء، نت، غاز...';
-    } else if (fixedCategory === 'other') {
-      document.getElementById('fixedName').placeholder = 'مثلاً: صيانة، تسويق، تأمين...';
-    }
-    updateFixedPreviews();
-  }
-
-  function updateFixedPreviews() {
-    // Rent preview
-    const rentAmt = parseFloat(document.getElementById('rentAmount').value);
-    const rentPer = document.getElementById('rentPeriod').value;
-    const rentPrev = document.getElementById('rentPreview');
-    if (rentAmt > 0) {
-      const monthly = rentPer === 'annual' ? round2(rentAmt / 12) : round2(rentAmt);
-      rentPrev.textContent = rentPer === 'annual'
-        ? `الإيجار الشهري: ${money(monthly)} (${money(rentAmt)} ÷ 12 شهر)`
-        : `الإيجار الشهري: ${money(monthly)}`;
-      rentPrev.classList.remove('hidden');
-    } else {
-      rentPrev.classList.add('hidden');
-    }
-
-    // Workers preview
-    const wCount = parseInt(document.getElementById('workersCount').value, 10);
-    const wSalary = parseFloat(document.getElementById('workerSalary').value);
-    const wPrev = document.getElementById('workersPreview');
-    if (wCount > 0 && wSalary > 0) {
-      const total = round2(wCount * wSalary);
-      wPrev.textContent = `إجمالي رواتب العمال شهرياً: ${money(total)} (${wCount} × ${money(wSalary)})`;
-      wPrev.classList.remove('hidden');
-    } else {
-      wPrev.classList.add('hidden');
-    }
-
-    // General preview
-    const gAmt = parseFloat(document.getElementById('fixedAmount').value);
-    const gPer = document.getElementById('fixedPeriod').value;
-    const gPrev = document.getElementById('generalPreview');
-    if (gAmt > 0 && gPer === 'annual') {
-      gPrev.textContent = `المبلغ الشهري المحسوب: ${money(round2(gAmt / 12))} (${money(gAmt)} ÷ 12 شهر)`;
-      gPrev.classList.remove('hidden');
-    } else {
-      gPrev.classList.add('hidden');
-    }
-  }
-
-  document.querySelectorAll('.fcat-btn').forEach(btn => {
+  // 4-Page Navigation
+  document.querySelectorAll('.nav-tab').forEach(btn => {
     btn.addEventListener('click', () => {
-      fixedCategory = btn.dataset.fcat;
-      updateFixedBuilderUI();
+      activePage = btn.dataset.page;
+      render();
     });
   });
 
-  ['rentAmount', 'rentPeriod', 'workersCount', 'workerSalary', 'fixedAmount', 'fixedPeriod'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.addEventListener('input', updateFixedPreviews);
-    if (el && el.tagName === 'SELECT') el.addEventListener('change', updateFixedPreviews);
+  document.getElementById('goClosureBtn').addEventListener('click', () => {
+    activePage = 'closure';
+    render();
   });
 
-  document.getElementById('addFixedBtn').addEventListener('click', () => {
-    let item = null;
-
-    if (fixedCategory === 'rent') {
-      const rawAmount = parseFloat(document.getElementById('rentAmount').value);
-      const billing = document.getElementById('rentPeriod').value;
-      if (!rawAmount || rawAmount <= 0) {
-        toast('اكتب مبلغ الإيجار أولاً');
-        document.getElementById('rentAmount').focus();
-        return;
-      }
-      const monthly = billing === 'annual' ? round2(rawAmount / 12) : round2(rawAmount);
-      item = {
-        id: uid(),
-        category: 'rent',
-        name: billing === 'annual' ? 'إيجار المحل (سنوي)' : 'إيجار المحل',
-        billing,
-        rawAmount: round2(rawAmount),
-        amount: monthly,
-        updatedAt: Date.now()
-      };
-      document.getElementById('rentAmount').value = '';
-    } else if (fixedCategory === 'workers') {
-      const workerCount = parseInt(document.getElementById('workersCount').value, 10);
-      const workerSalary = parseFloat(document.getElementById('workerSalary').value);
-      if (!workerCount || workerCount <= 0 || !workerSalary || workerSalary <= 0) {
-        toast('اكتب عدد العمال وراتب كل عامل');
-        return;
-      }
-      const monthly = round2(workerCount * workerSalary);
-      item = {
-        id: uid(),
-        category: 'workers',
-        name: `رواتب العمال (${workerCount})`,
-        billing: 'monthly',
-        workerCount,
-        workerSalary: round2(workerSalary),
-        rawAmount: monthly,
-        amount: monthly,
-        updatedAt: Date.now()
-      };
-      document.getElementById('workersCount').value = '';
-      document.getElementById('workerSalary').value = '';
+  // Worker Builder & Edit Worker Modal
+  function updateWorkerAddPreview() {
+    const salary = parseFloat(document.getElementById('workerMonthlySalary').value);
+    const startDate = document.getElementById('workerStartDate').value;
+    const prev = document.getElementById('workerAddPreview');
+    if (salary > 0 && startDate) {
+      const calc = calcWorkerForMonth({ salary, startDate, active: true }, activeMonth);
+      prev.textContent = `مستحق في ${formatMonth(activeMonth)}: ${money(calc.due)} (${calc.workedDays} من ${calc.totalDays} يوم)`;
+      prev.classList.remove('hidden');
     } else {
-      const name = document.getElementById('fixedName').value.trim();
-      const rawAmount = parseFloat(document.getElementById('fixedAmount').value);
-      const billing = document.getElementById('fixedPeriod').value;
-      if (!name || !rawAmount || rawAmount <= 0) {
-        toast('اكتب اسم التكلفة والمبلغ');
-        return;
-      }
-      const monthly = billing === 'annual' ? round2(rawAmount / 12) : round2(rawAmount);
-      item = {
-        id: uid(),
-        category: fixedCategory,
-        name,
-        billing,
-        rawAmount: round2(rawAmount),
-        amount: monthly,
-        updatedAt: Date.now()
-      };
-      document.getElementById('fixedName').value = '';
-      document.getElementById('fixedAmount').value = '';
+      prev.classList.add('hidden');
     }
+  }
 
+  ['workerMonthlySalary', 'workerStartDate'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', updateWorkerAddPreview);
+  });
+
+  document.getElementById('addWorkerBtn').addEventListener('click', () => {
+    if (!canCurrentUserEdit()) return;
+    const name = document.getElementById('workerName').value.trim();
+    const salary = parseFloat(document.getElementById('workerMonthlySalary').value);
+    const startDate = document.getElementById('workerStartDate').value || todayISO();
+    if (!name || !salary || salary <= 0) {
+      toast('اكتب اسم العامل والراتب الشهري');
+      return;
+    }
     if (state.isDemo) {
       state.entries = [];
       state.fixed = [];
+      state.workers = [];
+      state.closures = {};
       state.isDemo = false;
     }
+    if (!Array.isArray(state.workers)) state.workers = [];
+    const item = {
+      id: `wrk_${uid()}`,
+      name,
+      salary: round2(salary),
+      startDate,
+      active: true,
+      updatedAt: Date.now()
+    };
+    state.workers.push(item);
+    saveLocal();
+    queueOp('workers', item.id, 'put', item);
+    document.getElementById('workerName').value = '';
+    document.getElementById('workerMonthlySalary').value = '';
+    updateWorkerAddPreview();
+    render();
+    toast('تمت إضافة العامل وحساب راتبه');
+  });
+
+  function updateEditWorkerPreview() {
+    const salary = parseFloat(document.getElementById('editWorkerSalaryInput').value) || 0;
+    const startDate = document.getElementById('editWorkerStartDate').value;
+    const active = document.getElementById('editWorkerStatus').value === 'active';
+    const prev = document.getElementById('editWorkerPreview');
+    const calc = calcWorkerForMonth({ salary, startDate, active }, activeMonth);
+    prev.textContent = `المستحق في ${formatMonth(activeMonth)}: ${money(calc.due)} (${calc.workedDays}/${calc.totalDays} يوم)`;
+    prev.classList.remove('hidden');
+  }
+
+  function openEditWorker(id) {
+    if (!canCurrentUserEdit()) return;
+    const w = (state.workers || []).find(x => x.id === id);
+    if (!w) return;
+    editingWorkerId = id;
+    document.getElementById('editWorkerName').value = w.name || '';
+    document.getElementById('editWorkerSalaryInput').value = w.salary || 0;
+    document.getElementById('editWorkerStartDate').value = w.startDate || todayISO();
+    document.getElementById('editWorkerStatus').value = w.active === false ? 'inactive' : 'active';
+    updateEditWorkerPreview();
+    document.getElementById('editWorkerModal').classList.remove('hidden');
+  }
+
+  ['editWorkerSalaryInput', 'editWorkerStartDate', 'editWorkerStatus'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', updateEditWorkerPreview);
+    if (el && el.tagName === 'SELECT') el.addEventListener('change', updateEditWorkerPreview);
+  });
+
+  document.getElementById('editWorkerCloseBtn').addEventListener('click', () => {
+    document.getElementById('editWorkerModal').classList.add('hidden');
+  });
+
+  document.getElementById('editWorkerSaveBtn').addEventListener('click', () => {
+    const idx = (state.workers || []).findIndex(x => x.id === editingWorkerId);
+    if (idx < 0) return;
+    const name = document.getElementById('editWorkerName').value.trim();
+    const salary = parseFloat(document.getElementById('editWorkerSalaryInput').value);
+    const startDate = document.getElementById('editWorkerStartDate').value || todayISO();
+    const active = document.getElementById('editWorkerStatus').value === 'active';
+    if (!name || !salary || salary <= 0) {
+      toast('اكتب اسم العامل والراتب بشكل صحيح');
+      return;
+    }
+    const updated = {
+      ...state.workers[idx],
+      name,
+      salary: round2(salary),
+      startDate,
+      active,
+      updatedAt: Date.now()
+    };
+    state.workers[idx] = updated;
+    saveLocal();
+    queueOp('workers', updated.id, 'put', updated);
+    render();
+    document.getElementById('editWorkerModal').classList.add('hidden');
+    toast('تم تعديل بيانات العامل');
+  });
+
+  // Fixed Cost Builder
+  function updateFixedAddPreview() {
+    const amt = parseFloat(document.getElementById('fixedAmount').value);
+    const per = document.getElementById('fixedPeriodSelect').value;
+    const prev = document.getElementById('fixedAddPreview');
+    if (amt > 0 && per === 'annual') {
+      prev.textContent = `الحساب الشهري: ${money(round2(amt / 12))} (${money(amt)} ÷ 12 شهر)`;
+      prev.classList.remove('hidden');
+    } else if (amt > 0) {
+      prev.textContent = `الحساب الشهري: ${money(round2(amt))}`;
+      prev.classList.remove('hidden');
+    } else {
+      prev.classList.add('hidden');
+    }
+  }
+
+  ['fixedAmount', 'fixedPeriodSelect'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', updateFixedAddPreview);
+    if (el && el.tagName === 'SELECT') el.addEventListener('change', updateFixedAddPreview);
+  });
+
+  document.getElementById('addFixedBtn').addEventListener('click', () => {
+    if (!canCurrentUserEdit()) return;
+    const category = document.getElementById('fixedCategorySelect').value;
+    const billing = document.getElementById('fixedPeriodSelect').value;
+    const rawAmount = parseFloat(document.getElementById('fixedAmount').value);
+    let name = document.getElementById('fixedName').value.trim();
+    if (!name) name = FIXED_CATS[category]?.label || 'تكلفة ثابتة';
+    if (!rawAmount || rawAmount <= 0) {
+      toast('اكتب المبلغ أولاً');
+      document.getElementById('fixedAmount').focus();
+      return;
+    }
+    if (state.isDemo) {
+      state.entries = [];
+      state.fixed = [];
+      state.workers = [];
+      state.closures = {};
+      state.isDemo = false;
+    }
+    const monthly = billing === 'annual' ? round2(rawAmount / 12) : round2(rawAmount);
+    const item = {
+      id: uid(),
+      category,
+      name,
+      billing,
+      rawAmount: round2(rawAmount),
+      amount: monthly,
+      updatedAt: Date.now()
+    };
     state.fixed.push(item);
     saveLocal();
     queueOp('fixed', item.id, 'put', item);
-    updateFixedPreviews();
+    document.getElementById('fixedName').value = '';
+    document.getElementById('fixedAmount').value = '';
+    updateFixedAddPreview();
     render();
     toast('تمت إضافة وترتيب التكلفة الثابتة');
   });
@@ -1672,7 +2053,7 @@
   });
 
   // Close modals on backdrop tap
-  ['editModal', 'imageModal', 'editFixedModal', 'profileModal', 'syncModal', 'iosInstallModal', 'confirmModal'].forEach(id => {
+  ['editModal', 'imageModal', 'editFixedModal', 'editWorkerModal', 'profileModal', 'syncModal', 'iosInstallModal', 'confirmModal'].forEach(id => {
     document.getElementById(id).addEventListener('click', (e) => {
       if (e.target.id === id) document.getElementById(id).classList.add('hidden');
     });
@@ -1680,11 +2061,18 @@
 
   // Export / Backup / Restore
   document.getElementById('exportCsvBtn').addEventListener('click', () => {
+    const summary = getMonthSummary(activeMonth);
     const rows = [['التاريخ', 'النوع', 'المبلغ (ر.س)', 'البيان']];
     state.entries.filter(e => monthOf(e.date) === activeMonth).sort((a, b) => a.date.localeCompare(b.date)).forEach(e => {
       rows.push([e.date, e.type === 'income' ? 'دخل' : 'خرج', e.amount, e.note || '']);
     });
-    state.fixed.forEach(f => rows.push([activeMonth, 'تكلفة ثابتة', f.amount, f.name]));
+    const workers = summary.isClosed ? summary.workersSnapshot : (state.workers || []);
+    workers.forEach(w => {
+      const due = summary.isClosed ? w.due : calcWorkerForMonth(w, activeMonth).due;
+      rows.push([activeMonth, 'راتب عامل', due, w.name]);
+    });
+    const fixed = summary.isClosed ? summary.fixedSnapshot : (state.fixed || []);
+    fixed.forEach(f => rows.push([activeMonth, 'تكلفة ثابتة', f.amount, f.name]));
     const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
     downloadFile(`tasali-fahem-${activeMonth}.csv`, csv, 'text/csv;charset=utf-8');
     toast('تم تصدير ملف Excel');
@@ -1708,7 +2096,13 @@
           toast('الملف غير صالح');
           return;
         }
-        state = { isDemo: false, entries: parsed.entries, fixed: parsed.fixed };
+        state = {
+          isDemo: false,
+          entries: parsed.entries,
+          fixed: parsed.fixed,
+          workers: Array.isArray(parsed.workers) ? parsed.workers : [],
+          closures: parsed.closures && typeof parsed.closures === 'object' ? parsed.closures : {}
+        };
         saveLocal();
         render();
         if (isSyncConfigured()) {
@@ -1738,10 +2132,10 @@
 
   // Boot
   document.getElementById('entryDate').value = todayISO();
+  document.getElementById('workerStartDate').value = todayISO();
   applyStoreBrand();
   updateInstallButton();
   updateSyncUI();
-  updateFixedBuilderUI();
   updateAuthScreenUI();
   if (isUnlocked()) {
     unlockApp();

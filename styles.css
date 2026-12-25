@@ -1177,5 +1177,158 @@ tr:last-child td {
   border: 1px dashed var(--border);
 }
 
+/* 4-Page Navigation */
+.main-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 5px;
+  box-shadow: var(--shadow);
+}
+
+.nav-tab {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 9px 6px;
+  border-radius: 10px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  font-family: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nav-tab:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.nav-tab.active {
+  background: var(--primary);
+  color: var(--primary-fg);
+}
+
+.app-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.closed-strip {
+  background: var(--income-bg);
+  color: var(--income);
+  border-color: color-mix(in srgb, var(--income) 35%, var(--border));
+  font-weight: 800;
+}
+
+.link-primary {
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-weight: 800;
+  font-size: 0.78rem;
+  cursor: pointer;
+  white-space: nowrap;
+  font-family: inherit;
+}
+
+.status-badge {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.status-badge.closed {
+  background: var(--income-bg);
+  color: var(--income);
+}
+
+.status-badge.open {
+  background: var(--fixed-bg);
+  color: var(--fixed);
+}
+
+.closure-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 640px) {
+  .closure-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+.closure-stat {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.closure-stat span {
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.closure-stat strong {
+  font-size: 0.96rem;
+  font-weight: 800;
+}
+
+/* Monthly Profit/Loss Chart */
+.chart-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.chart-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.dot-inc { background: var(--income); }
+.dot-exp { background: var(--expense); }
+.dot-net { background: var(--primary); }
+
+.chart-wrap {
+  width: 100%;
+  overflow-x: auto;
+  padding-top: 6px;
+}
+
+.chart-svg {
+  display: block;
+  width: 100%;
+  min-width: 460px;
+  height: auto;
+}
+
+
 
 
