@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tasali-fahem-v3';
+const CACHE_NAME = 'tasali-fahem-v4';
 const APP_SHELL = [
   './',
   './index.html',
@@ -37,8 +37,8 @@ self.addEventListener('fetch', (event) => {
   // Never cache Firebase or cross-origin API requests
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for HTML & config so updates arrive promptly
-  if (req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('config.js')) {
+  // Network-first for HTML, CSS, JS & config so updates arrive promptly
+  if (req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('.css') || url.pathname.endsWith('.js')) {
     event.respondWith(
       fetch(req)
         .then((res) => {

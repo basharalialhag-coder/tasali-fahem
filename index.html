@@ -62,6 +62,9 @@
     <!-- Header -->
     <header class="app-header">
       <div class="brand">
+        <button id="openMenuBtn" type="button" class="menu-btn no-print" aria-label="القائمة الرئيسية">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+        </button>
         <img src="./icons/logo.png" alt="شعار تسالي فاهم" class="brand-logo" />
         <div class="brand-text">
           <h1 id="appStoreTitle">تسالي فاهم</h1>
@@ -90,12 +93,14 @@
       </div>
     </header>
 
-    <!-- 4-Page Navigation -->
-    <nav id="mainNav" class="main-nav no-print" aria-label="أقسام التطبيق">
-      <button type="button" data-page="daily" class="nav-tab active">الحساب اليومي</button>
-      <button type="button" data-page="costs" class="nav-tab">العمال والتكاليف</button>
-      <button type="button" data-page="closure" class="nav-tab">التقفيل الشهري</button>
-      <button type="button" data-page="chart" class="nav-tab">الرسم البياني</button>
+    <!-- Desktop / Tablet Quick Navigation -->
+    <nav id="mainNav" class="main-nav desktop-only no-print" aria-label="أقسام التطبيق">
+      <button type="button" data-page="daily" class="nav-tab active">🏠 اليومي</button>
+      <button type="button" data-page="workers" class="nav-tab">👷 العمال</button>
+      <button type="button" data-page="costs" class="nav-tab">🧾 التكاليف</button>
+      <button type="button" data-page="ai" class="nav-tab">🤖 المحلل الذكي</button>
+      <button type="button" data-page="closure" class="nav-tab">🔒 التقفيل</button>
+      <button type="button" data-page="chart" class="nav-tab">📊 الرسم البياني</button>
     </nav>
 
     <!-- Demo strip -->
@@ -119,6 +124,9 @@
     <div id="pageDaily" class="app-page">
       <!-- 4 Core Summary Cards -->
       <section id="summaryCards" class="summary-grid"></section>
+
+      <!-- Daily Target Progress Strip -->
+      <section id="dailyTargetStrip" class="target-strip no-print"></section>
 
       <!-- Daily Entry Form -->
       <section id="dailyEntryCard" class="card no-print">
@@ -173,89 +181,122 @@
       </section>
     </div>
 
-    <!-- ==================== PAGE 2: WORKERS & FIXED COSTS ==================== -->
-    <div id="pageCosts" class="app-page hidden">
-      <div class="forms-grid">
-        <!-- Workers & Salaries -->
-        <section class="card">
-          <div class="card-head">
-            <div>
-              <h2 class="card-title">أسماء العمال ورواتبهم</h2>
-              <div class="helper-note">يحسب أيام الدوام والراتب المستحق لهذا الشهر تلقائياً</div>
-            </div>
-            <span id="workersTotalBadge" class="badge-fixed tabular">0 ر.س / شهر</span>
+    <!-- ==================== PAGE 2: WORKERS & SALARIES ==================== -->
+    <div id="pageWorkers" class="app-page hidden">
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">أسماء العمال ورواتبهم</h2>
+            <div class="helper-note">أضف العامل بالاسم والراتب وتاريخ بداية دوامه — يحسب أيام العمل والمستحق تلقائياً</div>
           </div>
+          <span id="workersTotalBadge" class="badge-fixed tabular">0 ر.س / شهر</span>
+        </div>
 
-          <div id="workersList" class="fixed-list"></div>
+        <div id="workersList" class="fixed-list"></div>
 
-          <div id="workerBuilder" class="fixed-builder no-print">
+        <div id="workerBuilder" class="fixed-builder no-print">
+          <div class="field">
+            <label for="workerName">اسم العامل</label>
+            <input id="workerName" type="text" maxlength="40" placeholder="مثلاً: أحمد محمد" class="input" />
+          </div>
+          <div class="field-row">
             <div class="field">
-              <label for="workerName">اسم العامل</label>
-              <input id="workerName" type="text" maxlength="40" placeholder="مثلاً: أحمد محمد" class="input" />
+              <label for="workerMonthlySalary">الراتب الشهري (ر.س)</label>
+              <input id="workerMonthlySalary" type="number" step="0.01" min="0" inputmode="decimal" placeholder="مثلاً: 1500" class="input tabular" />
             </div>
-            <div class="field-row">
-              <div class="field">
-                <label for="workerMonthlySalary">الراتب الشهري (ر.س)</label>
-                <input id="workerMonthlySalary" type="number" step="0.01" min="0" inputmode="decimal" placeholder="مثلاً: 1500" class="input tabular" />
-              </div>
-              <div class="field">
-                <label for="workerStartDate">تاريخ بداية الدوام</label>
-                <input id="workerStartDate" type="date" class="input tabular" />
-              </div>
+            <div class="field">
+              <label for="workerStartDate">تاريخ بداية الدوام</label>
+              <input id="workerStartDate" type="date" class="input tabular" />
             </div>
-            <div id="workerAddPreview" class="calc-preview hidden"></div>
-            <button id="addWorkerBtn" type="button" class="btn-primary" style="min-height:42px;">+ إضافة عامل</button>
           </div>
+          <div id="workerAddPreview" class="calc-preview hidden"></div>
+          <button id="addWorkerBtn" type="button" class="btn-primary" style="min-height:42px;">+ إضافة عامل</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== PAGE 3: FIXED COSTS ==================== -->
+    <div id="pageCosts" class="app-page hidden">
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">التكاليف الثابتة</h2>
+            <div class="helper-note">الإيجار، الكهرباء، الماء، الإنترنت، والمدفوعات الحكومية (شهري أو سنوي ÷ 12)</div>
+          </div>
+          <span id="fixedTotalBadge" class="badge-fixed tabular">0 ر.س / شهر</span>
+        </div>
+
+        <div id="fixedList" class="fixed-list"></div>
+
+        <div id="fixedBuilder" class="fixed-builder no-print">
+          <div class="field-row">
+            <div class="field">
+              <label for="fixedCategorySelect">التصنيف</label>
+              <select id="fixedCategorySelect" class="input">
+                <option value="rent">الإيجار</option>
+                <option value="electricity">الكهرباء</option>
+                <option value="water">الماء</option>
+                <option value="internet">الإنترنت</option>
+                <option value="gov">المدفوعات الحكومية</option>
+                <option value="other">تكاليف أخرى</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="fixedPeriodSelect">الدفع</label>
+              <select id="fixedPeriodSelect" class="input">
+                <option value="monthly">شهري</option>
+                <option value="annual">سنوي (÷ 12 شهر)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="fixedName">البيان / الوصف</label>
+              <input id="fixedName" type="text" maxlength="40" placeholder="مثلاً: إيجار المحل" class="input" />
+            </div>
+            <div class="field">
+              <label for="fixedAmount">المبلغ (ر.س)</label>
+              <input id="fixedAmount" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0" class="input tabular" />
+            </div>
+          </div>
+
+          <div id="fixedAddPreview" class="calc-preview hidden"></div>
+          <button id="addFixedBtn" type="button" class="btn-primary" style="min-height:42px;">إضافة وترتيب التكلفة</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== PAGE 4: AI BUSINESS ANALYST ==================== -->
+    <div id="pageAi" class="app-page hidden">
+      <section class="card ai-hero-card">
+        <div class="card-head" style="flex-wrap:wrap;">
+          <div>
+            <h2 class="card-title">🤖 المحلل الذكي (AI)</h2>
+            <div class="helper-note">تحليل تلقائي لأرقام الشهر، نقاط الضعف، أكثر أيام الصرف، وهدف المبيعات اليومية</div>
+          </div>
+          <button id="copyAiSummaryBtn" type="button" class="chip-btn no-print">نسخ التقرير لـ ChatGPT</button>
+        </div>
+
+        <div class="ai-target-box">
+          <div class="field" style="flex:1;">
+            <label for="aiDesiredProfit">كم الربح الصافي الذي تطمح له هذا الشهر؟ (ر.س)</label>
+            <input id="aiDesiredProfit" type="number" step="100" min="0" inputmode="decimal" value="5000" class="input tabular" />
+          </div>
+        </div>
+
+        <div id="aiBreakEvenGrid" class="closure-grid"></div>
+      </section>
+
+      <div class="forms-grid">
+        <section class="card">
+          <h2 class="card-title">🔍 نقاط الضعف والتنبيهات</h2>
+          <div id="aiInsightsList" class="ai-list"></div>
         </section>
 
-        <!-- Fixed Monthly Costs -->
         <section class="card">
-          <div class="card-head">
-            <div>
-              <h2 class="card-title">التكاليف الثابتة</h2>
-              <div class="helper-note">الإيجار، الكهرباء، الماء، الإنترنت، والمدفوعات الحكومية</div>
-            </div>
-            <span id="fixedTotalBadge" class="badge-fixed tabular">0 ر.س / شهر</span>
-          </div>
-
-          <div id="fixedList" class="fixed-list"></div>
-
-          <div id="fixedBuilder" class="fixed-builder no-print">
-            <div class="field-row">
-              <div class="field">
-                <label for="fixedCategorySelect">التصنيف</label>
-                <select id="fixedCategorySelect" class="input">
-                  <option value="rent">الإيجار</option>
-                  <option value="electricity">الكهرباء</option>
-                  <option value="water">الماء</option>
-                  <option value="internet">الإنترنت</option>
-                  <option value="gov">المدفوعات الحكومية</option>
-                  <option value="other">تكاليف أخرى</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="fixedPeriodSelect">الدفع</label>
-                <select id="fixedPeriodSelect" class="input">
-                  <option value="monthly">شهري</option>
-                  <option value="annual">سنوي (÷ 12 شهر)</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="field-row">
-              <div class="field">
-                <label for="fixedName">البيان / الوصف</label>
-                <input id="fixedName" type="text" maxlength="40" placeholder="مثلاً: إيجار المحل" class="input" />
-              </div>
-              <div class="field">
-                <label for="fixedAmount">المبلغ (ر.س)</label>
-                <input id="fixedAmount" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0" class="input tabular" />
-              </div>
-            </div>
-
-            <div id="fixedAddPreview" class="calc-preview hidden"></div>
-            <button id="addFixedBtn" type="button" class="btn-primary" style="min-height:42px;">إضافة وترتيب التكلفة</button>
-          </div>
+          <h2 class="card-title">📅 تحليل الأيام والمشتريات</h2>
+          <div id="aiDaysAnalysis" class="ai-list"></div>
         </section>
       </div>
     </div>
@@ -308,7 +349,60 @@
         <button id="resetBtn" type="button" class="chip-btn danger">مسح الكل</button>
       </div>
     </footer>
+
+    <!-- Mobile Bottom Navigation Bar -->
+    <nav id="bottomNav" class="bottom-nav mobile-only no-print" aria-label="التنقل السريع">
+      <button type="button" data-page="daily" class="bottom-tab active">
+        <span class="bt-icon">🏠</span>
+        <span>اليومي</span>
+      </button>
+      <button type="button" data-page="workers" class="bottom-tab">
+        <span class="bt-icon">👷</span>
+        <span>العمال</span>
+      </button>
+      <button type="button" data-page="costs" class="bottom-tab">
+        <span class="bt-icon">🧾</span>
+        <span>التكاليف</span>
+      </button>
+      <button type="button" data-page="ai" class="bottom-tab">
+        <span class="bt-icon">🤖</span>
+        <span>المحلل</span>
+      </button>
+      <button type="button" id="bottomMenuBtn" class="bottom-tab">
+        <span class="bt-icon">☰</span>
+        <span>القائمة</span>
+      </button>
+    </nav>
   </div>
+
+  <!-- Slide-over Side Drawer Menu -->
+  <div id="drawerBackdrop" class="drawer-backdrop hidden no-print"></div>
+  <aside id="sideDrawer" class="side-drawer hidden no-print" aria-label="القائمة الجانبية">
+    <div class="drawer-head">
+      <div class="brand">
+        <img src="./icons/logo.png" alt="شعار" class="brand-logo" style="width:38px;height:38px;" />
+        <div>
+          <div id="drawerStoreTitle" style="font-weight:800; font-size:0.95rem;">تسالي فاهم</div>
+          <div id="drawerUserBadge" class="list-meta">bashar</div>
+        </div>
+      </div>
+      <button type="button" id="closeDrawerBtn" class="icon-btn">✕</button>
+    </div>
+
+    <div class="drawer-nav">
+      <button type="button" data-page="daily" class="drawer-item active"><span>🏠</span><span>الحساب اليومي</span></button>
+      <button type="button" data-page="workers" class="drawer-item"><span>👷</span><span>العمال والرواتب</span></button>
+      <button type="button" data-page="costs" class="drawer-item"><span>🧾</span><span>التكاليف الثابتة</span></button>
+      <button type="button" data-page="ai" class="drawer-item"><span>🤖</span><span>المحلل الذكي (AI)</span></button>
+      <button type="button" data-page="closure" class="drawer-item"><span>🔒</span><span>التقفيل والأرشيف الشهري</span></button>
+      <button type="button" data-page="chart" class="drawer-item"><span>📊</span><span>الرسم البياني الشهري</span></button>
+    </div>
+
+    <div class="drawer-footer">
+      <button type="button" id="drawerProfileBtn" class="drawer-item"><span>👤</span><span>الصفحة الشخصية والأمان</span></button>
+      <button type="button" id="drawerLockBtn" class="drawer-item" style="color:var(--expense);"><span>🔐</span><span>قفل التطبيق</span></button>
+    </div>
+  </aside>
 
   <!-- Modal: Edit Entry -->
   <div id="editModal" class="modal-backdrop hidden">

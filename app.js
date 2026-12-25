@@ -1201,15 +1201,214 @@
     `;
   }
 
+  function renderDailyTargetStrip(summary) {
+    const el = document.getElementById('dailyTargetStrip');
+    if (!el) return;
+    const totalDays = daysInMonth(activeMonth);
+    const fixedPlusWorkers = summary.totalFixedAndWorkers;
+    const dailyCoverBase = totalDays > 0 ? round2(fixedPlusWorkers / totalDays) : 0;
+    const tIso = todayISO();
+    const targetDate = monthOf(tIso) === activeMonth ? tIso : '';
+    const todaySales = targetDate
+      ? state.entries.filter(e => e.date === targetDate && e.type === 'income').reduce((s, e) => s + (Number(e.amount) || 0), 0)
+      : 0;
+
+    const pct = dailyCoverBase > 0 ? Math.min(100, Math.round((todaySales / dailyCoverBase) * 100)) : 100;
+    const coveredFixed = summary.income >= fixedPlusWorkers;
+
+    el.innerHTML = `
+      <div class="target-head">
+        <span>🎯 تغطية التكاليف الثابتة والرواتب: <strong class="tabular">${money(dailyCoverBase)}</strong> / يوم</span>
+        <span class="tabular ${coveredFixed ? 'c-income' : 'c-fixed'}">${targetDate ? `مبيعات اليوم: ${money(todaySales)} (${pct}%)` : `تغطية الشهر: ${money(summary.income)} / ${money(fixedPlusWorkers)}`}</span>
+      </div>
+      <div class="target-bar-bg">
+        <div class="target-bar-fill ${pct >= 100 || coveredFixed ? 'done' : ''}" style="width:${targetDate ? pct : (fixedPlusWorkers > 0 ? Math.min(100, Math.round((summary.income / fixedPlusWorkers) * 100)) : 100)}%"></div>
+      </div>
+    `;
+  }
+
+  function buildAiReport(summary) {
+    const totalDays = daysInMonth(activeMonth);
+    const mEntries = state.entries.filter(e => monthOf(e.date) === activeMonth);
+    const incEntries = mEntries.filter(e => e.type === 'income');
+    const expEntries = mEntries.filter(e => e.type === 'expense');
+
+    const fixedPlusWorkers = summary.totalFixedAndWorkers;
+    const desiredProfit = Math.max(0, parseFloat(document.getElementById('aiDesiredProfit')?.value) || 0);
+
+    // Gross margin ratio from actual sales & purchases
+    const marginRatio = summary.income > 0
+      ? Math.max(0.1, (summary.income - summary.expense) / summary.income)
+      : 0.65; // realistic default 65% margin if no sales yet
+
+    const dailyFixedOnly = round2(fixedPlusWorkers / totalDays);
+    const monthlyBreakEvenSales = round2(fixedPlusWorkers / marginRatio);
+    const dailyBreakEvenSales = round2(monthlyBreakEvenSales / totalDays);
+    const monthlyTargetSales = round2((fixedPlusWorkers + desiredProfit) / marginRatio);
+    const dailyTargetSales = round2(monthlyTargetSales / totalDays);
+
+    // Group by day
+    const byDay = {};
+    mEntries.forEach(e => {
+      if (!byDay[e.date]) byDay[e.date] = { inc: 0, exp: 0 };
+      if (e.type === 'income') byDay[e.date].inc += Number(e.amount) || 0;
+      else byDay[e.date].exp += Number(e.amount) || 0;
+    });
+    const daysArr = Object.entries(byDay).map(([d, v]) => ({ date: d, ...v, net: v.inc - v.exp }));
+    const topExpDay = [...daysArr].sort((a, b) => b.exp - a.exp)[0] || null;
+    const topIncDay = [...daysArr].sort((a, b) => b.inc - a.inc)[0] || null;
+    const topExpItem = [...expEntries].sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0))[0] || null;
+
+    // Previous month comparison
+    const prevMk = shiftMonth(activeMonth, -1);
+    const prevSum = getMonthSummary(prevMk);
+
+    const insights = [];
+    const purchaseRatio = summary.income > 0 ? Math.round((summary.expense / summary.income) * 100) : 0;
+    const fixedRatio = summary.income > 0 ? Math.round((fixedPlusWorkers / summary.income) * 100) : 0;
+
+    if (summary.income === 0 && summary.expense === 0) {
+      insights.push({
+        type: 'info',
+        title: 'بانتظار تسجيل المبيعات والمشتريات',
+        body: `لتغطية الرواتب والتكاليف الثابتة (${money(fixedPlusWorkers)}) مع هامش ربح تقديري، تحتاج مبيعات يومية بمتوسط ${money(dailyBreakEvenSales)} يومياً.`
+      });
+    } else {
+      if (summary.netProfit < 0) {
+        insights.push({
+          type: 'warn',
+          title: 'تنبيه: صافي الشهر حالياً بالخسارة',
+          body: `العجز الحالي ${money(Math.abs(summary.netProfit))}. لكي تقفل الشهر بدون خسارة تحتاج مبيعات إضافية أو تقليل المشتريات، والهدف اليومي المقترح هو ${money(dailyBreakEvenSales)}/يوم.`
+        });
+      } else {
+        insights.push({
+          type: 'good',
+          title: 'أداء إيجابي: الشهر يحقق ربحاً صافياً',
+          body: `صافي الربح حتى الآن ${money(summary.netProfit)} بنسبة هامش إجمالي ${Math.round(marginRatio * 100)}% بعد المشتريات.`
+        });
+      }
+
+      if (purchaseRatio > 55) {
+        insights.push({
+          type: 'warn',
+          title: `ارتفاع تكلفة المشتريات (${purchaseRatio}% من المبيعات)`,
+          body: 'نسبة الخرج والمشتريات مرتفعة مقارنة بالمبيعات. راجع أسعار الموردين أو كميات الهدر اليومية.'
+        });
+      }
+
+      if (fixedRatio > 45) {
+        insights.push({
+          type: 'warn',
+          title: `ضغط التكاليف الثابتة والرواتب (${fixedRatio}% من المبيعات)`,
+          body: `الثابتة والرواتب تستهلك ${fixedRatio}% من دخلك. زيادة المبيعات اليومية إلى ${money(dailyTargetSales)} ستخفض هذه النسبة وتزيد الربح الصافي.`
+        });
+      }
+
+      if (prevSum.income > 0) {
+        const diff = round2(summary.income - prevSum.income);
+        insights.push({
+          type: diff >= 0 ? 'good' : 'warn',
+          title: `مقارنة مع ${formatMonth(prevMk)}`,
+          body: diff >= 0
+            ? `المبيعات ارتفعت بمقدار ${money(diff)} مقارنة بالشهر الماضي.`
+            : `المبيعات أقل بمقدار ${money(Math.abs(diff))} عن الشهر الماضي.`
+        });
+      }
+    }
+
+    return {
+      totalDays,
+      dailyFixedOnly,
+      dailyBreakEvenSales,
+      dailyTargetSales,
+      desiredProfit,
+      fixedPlusWorkers,
+      marginRatio,
+      topExpDay,
+      topIncDay,
+      topExpItem,
+      activeDaysCount: daysArr.length,
+      avgDailyIncome: daysArr.length ? round2(summary.income / daysArr.length) : 0,
+      avgDailyExpense: daysArr.length ? round2(summary.expense / daysArr.length) : 0,
+      insights
+    };
+  }
+
+  function renderAiPage(summary) {
+    const r = buildAiReport(summary);
+
+    document.getElementById('aiBreakEvenGrid').innerHTML = `
+      <div class="closure-stat">
+        <span>لتغطية الثابتة والرواتب فقط</span>
+        <strong class="tabular c-fixed">${money(r.dailyFixedOnly)} / يوم</strong>
+      </div>
+      <div class="closure-stat">
+        <span>نقطة التعادل (مع المشتريات)</span>
+        <strong class="tabular c-expense">${money(r.dailyBreakEvenSales)} / يوم</strong>
+      </div>
+      <div class="closure-stat">
+        <span>لتحقيق ربح ${money(r.desiredProfit)}</span>
+        <strong class="tabular c-income">${money(r.dailyTargetSales)} / يوم</strong>
+      </div>
+      <div class="closure-stat">
+        <span>متوسط مبيعاتك الفعلي</span>
+        <strong class="tabular">${money(r.avgDailyIncome)} / يوم</strong>
+      </div>
+      <div class="closure-stat">
+        <span>متوسط مشترياتك الفعلي</span>
+        <strong class="tabular">${money(r.avgDailyExpense)} / يوم</strong>
+      </div>
+    `;
+
+    document.getElementById('aiInsightsList').innerHTML = r.insights.map(it => `
+      <div class="ai-item ${it.type}">
+        <strong>${esc(it.title)}</strong>
+        <div>${esc(it.body)}</div>
+      </div>
+    `).join('');
+
+    const daysList = [];
+    if (r.topExpDay && r.topExpDay.exp > 0) {
+      daysList.push(`
+        <div class="ai-item warn">
+          <strong>أكثر يوم مشتريات وصرف: ${formatDay(r.topExpDay.date)}</strong>
+          <div>تم صرف <span class="tabular">${money(r.topExpDay.exp)}</span> في هذا اليوم.</div>
+        </div>
+      `);
+    }
+    if (r.topExpItem) {
+      daysList.push(`
+        <div class="ai-item">
+          <strong>أكبر فاتورة مشتريات مسجلة</strong>
+          <div>${esc(r.topExpItem.note || 'مشتريات')} — <span class="tabular">${money(r.topExpItem.amount)}</span> (${formatDay(r.topExpItem.date)})</div>
+        </div>
+      `);
+    }
+    if (r.topIncDay && r.topIncDay.inc > 0) {
+      daysList.push(`
+        <div class="ai-item good">
+          <strong>أعلى يوم مبيعات: ${formatDay(r.topIncDay.date)}</strong>
+          <div>حقق مبيعات بقيمة <span class="tabular">${money(r.topIncDay.inc)}</span>.</div>
+        </div>
+      `);
+    }
+    if (!daysList.length) {
+      daysList.push(`<div class="empty-state">سجّل حركات المبيعات والمشتريات ليظهر تحليل الأيام هنا.</div>`);
+    }
+    document.getElementById('aiDaysAnalysis').innerHTML = daysList.join('');
+  }
+
   function render() {
     document.getElementById('monthLabel').textContent = formatMonth(activeMonth);
 
-    // Active page tabs & visibility
-    document.querySelectorAll('.nav-tab').forEach(btn => {
+    // Active page tabs & visibility across Desktop Nav, Bottom Nav, and Side Drawer
+    document.querySelectorAll('.nav-tab, .bottom-tab[data-page], .drawer-item[data-page]').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.page === activePage);
     });
     document.getElementById('pageDaily').classList.toggle('hidden', activePage !== 'daily');
+    document.getElementById('pageWorkers').classList.toggle('hidden', activePage !== 'workers');
     document.getElementById('pageCosts').classList.toggle('hidden', activePage !== 'costs');
+    document.getElementById('pageAi').classList.toggle('hidden', activePage !== 'ai');
     document.getElementById('pageClosure').classList.toggle('hidden', activePage !== 'closure');
     document.getElementById('pageChart').classList.toggle('hidden', activePage !== 'chart');
 
@@ -1237,6 +1436,8 @@
       </div>
     `;
 
+    renderDailyTargetStrip(summary);
+
     document.getElementById('demoNote').classList.toggle('hidden', !state.isDemo);
 
     document.querySelectorAll('.type-btn').forEach(btn => {
@@ -1246,14 +1447,17 @@
       }
     });
 
-    // Page 2: Workers & Fixed Costs
+    // Page 2 & 3: Workers & Fixed Costs
     renderWorkersList(summary);
     renderFixedList(summary);
 
-    // Page 3: Closure & Archive
+    // Page 4: AI Analyst
+    if (activePage === 'ai') renderAiPage(summary);
+
+    // Page 5: Closure & Archive
     if (activePage === 'closure') renderClosurePage(summary);
 
-    // Page 4: Profit/Loss Chart
+    // Page 6: Profit/Loss Chart
     if (activePage === 'chart') renderChartPage();
 
     // Page 1: Daily details
@@ -1514,17 +1718,77 @@
     toast(entryType === 'income' ? 'تم تسجيل الدخل' : 'تم تسجيل الخرج');
   });
 
-  // 4-Page Navigation
-  document.querySelectorAll('.nav-tab').forEach(btn => {
+  // 6-Page Navigation, Side Drawer & Bottom Nav
+  function openDrawer() {
+    document.getElementById('drawerBackdrop').classList.remove('hidden');
+    document.getElementById('sideDrawer').classList.remove('hidden');
+  }
+
+  function closeDrawer() {
+    document.getElementById('drawerBackdrop').classList.add('hidden');
+    document.getElementById('sideDrawer').classList.add('hidden');
+  }
+
+  document.getElementById('openMenuBtn').addEventListener('click', openDrawer);
+  document.getElementById('bottomMenuBtn').addEventListener('click', openDrawer);
+  document.getElementById('closeDrawerBtn').addEventListener('click', closeDrawer);
+  document.getElementById('drawerBackdrop').addEventListener('click', closeDrawer);
+
+  document.getElementById('drawerProfileBtn').addEventListener('click', () => {
+    closeDrawer();
+    updateProfileModalUI();
+    document.getElementById('profileModal').classList.remove('hidden');
+  });
+
+  document.getElementById('drawerLockBtn').addEventListener('click', () => {
+    closeDrawer();
+    lockApp();
+    toast('تم قفل التطبيق');
+  });
+
+  document.querySelectorAll('.nav-tab, .bottom-tab[data-page], .drawer-item[data-page]').forEach(btn => {
     btn.addEventListener('click', () => {
       activePage = btn.dataset.page;
+      closeDrawer();
       render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   });
 
   document.getElementById('goClosureBtn').addEventListener('click', () => {
     activePage = 'closure';
     render();
+  });
+
+  document.getElementById('aiDesiredProfit').addEventListener('input', () => {
+    if (activePage === 'ai') renderAiPage(getMonthSummary(activeMonth));
+  });
+
+  document.getElementById('copyAiSummaryBtn').addEventListener('click', async () => {
+    const summary = getMonthSummary(activeMonth);
+    const r = buildAiReport(summary);
+    const txt = [
+      `تقرير محل ${authConfig.storeName || 'تسالي فاهم'} - ${formatMonth(activeMonth)}:`,
+      `- المبيعات: ${money(summary.income)}`,
+      `- المشتريات: ${money(summary.expense)}`,
+      `- رواتب العمال: ${money(summary.workersTotal)}`,
+      `- التكاليف الثابتة: ${money(summary.fixedTotal)}`,
+      `- صافي الربح/الخسارة: ${money(summary.netProfit)}`,
+      `- لتغطية الثابتة والرواتب فقط: ${money(r.dailyFixedOnly)}/يوم`,
+      `- نقطة التعادل مع المشتريات: ${money(r.dailyBreakEvenSales)}/يوم`,
+      `- لتحقيق ربح ${money(r.desiredProfit)}: ${money(r.dailyTargetSales)}/يوم`,
+      r.topExpDay ? `- أكثر يوم مشتريات: ${formatDay(r.topExpDay.date)} (${money(r.topExpDay.exp)})` : '',
+      r.topIncDay ? `- أعلى يوم مبيعات: ${formatDay(r.topIncDay.date)} (${money(r.topIncDay.inc)})` : '',
+      '',
+      'الملاحظات:',
+      ...r.insights.map(i => `• ${i.title}: ${i.body}`)
+    ].filter(Boolean).join('\n');
+    try {
+      await navigator.clipboard.writeText(txt);
+      toast('تم نسخ التقرير! الصقه في ChatGPT أو أي مكان');
+    } catch {
+      window.prompt('انسخ التقرير التالي:', txt);
+    }
   });
 
   // Worker Builder & Edit Worker Modal
