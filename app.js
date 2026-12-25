@@ -4,7 +4,44 @@
   const STORAGE_KEY = 'tasali_fahem_data_v1';
   const SYNC_KEY = 'tasali_fahem_sync_v1';
   const PENDING_KEY = 'tasali_fahem_pending_v1';
+  const AUTH_KEY = 'tasali_fahem_auth_v1';
+  const SESSION_KEY = 'tasali_fahem_session_v1';
   const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+
+  const FIXED_CATS = {
+    rent: { label: 'الإيجار', order: 1 },
+    workers: { label: 'العمال والرواتب', order: 2 },
+    utility: { label: 'الكهرباء والفواتير', order: 3 },
+    other: { label: 'تكاليف ثابتة أخرى', order: 4 }
+  };
+
+  function round2(n) {
+    return Math.round((Number(n) || 0) * 100) / 100;
+  }
+
+  function loadAuthConfig() {
+    const saved = safeGet(AUTH_KEY);
+    if (saved && saved.username && saved.password) {
+      return {
+        username: String(saved.username),
+        password: String(saved.password),
+        storeName: String(saved.storeName || 'تسالي فاهم'),
+        bioCredId: String(saved.bioCredId || '')
+      };
+    }
+    const init = { username: 'bashar', password: '0709', storeName: 'تسالي فاهم', bioCredId: '' };
+    safeSet(AUTH_KEY, init);
+    return init;
+  }
+
+  function inferFixedCategory(f) {
+    if (f && f.category && FIXED_CATS[f.category]) return f.category;
+    const n = String(f?.name || '');
+    if (n.includes('إيجار') || n.includes('ايجار')) return 'rent';
+    if (n.includes('راتب') || n.includes('رواتب') || n.includes('عامل') || n.includes('عمال')) return 'workers';
+    if (n.includes('كهرباء') || n.includes('ماء') || n.includes('نت') || n.includes('غاز') || n.includes('فاتور')) return 'utility';
+    return 'other';
+  }
 
   function todayISO() {
     const d = new Date();
@@ -149,7 +186,213 @@
   let editType = 'income';
   let pendingConfirm = null;
   let deferredInstallPrompt = null;
+  let authConfig = loadAuthConfig();
+  let fixedCategory = 'rent';
+  let editingFixedId = null;
+  let pendingEntryImage = '';
+  let pendingEditImage = '';
   let toastTimer = null;
+
+  function compressImage(file, maxSide = 900, quality = 0.68) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          let { width, height } = img;
+          if (width > maxSide || height > maxSide) {
+            if (width >= height) {
+              height = Math.round((height * maxSide) / width);
+              width = maxSide;
+            } else {
+              width = Math.round((width * maxSide) / height);
+              height = maxSide;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.onerror = reject;
+        img.src = String(reader.result);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function openImageModal(src, title) {
+    document.getElementById('imageModalTitle').textContent = title || 'الصورة المرفقة';
+    document.getElementById('imageModalImg').src = src;
+    document.getElementById('imageModal').classList.remove('hidden');
+  }
+
+  function bufToB64Url(buf) {
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    bytes.forEach(b => { bin += String.fromCharCode(b); });
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function b64UrlToBuf(str) {
+    const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
+    const b64 = (str + pad).replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return arr.buffer;
+  }
+
+  function isWebAuthnSupported() {
+    return Boolean(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
+  }
+
+  function applyStoreBrand() {
+    const name = authConfig.storeName || 'تسالي فاهم';
+    const appTitle = document.getElementById('appStoreTitle');
+    const authTitle = document.getElementById('authStoreTitle');
+    const headerUser = document.getElementById('headerUsername');
+    if (appTitle) appTitle.textContent = name;
+    if (authTitle) authTitle.textContent = name;
+    if (headerUser) headerUser.textContent = authConfig.username;
+    document.title = `${name} — حساب البوفيه`;
+  }
+
+  function isUnlocked() {
+    try { return sessionStorage.getItem(SESSION_KEY) === 'unlocked'; } catch { return false; }
+  }
+
+  function unlockApp() {
+    try { sessionStorage.setItem(SESSION_KEY, 'unlocked'); } catch {}
+    document.getElementById('authScreen').classList.add('hidden');
+    document.getElementById('appShell').classList.remove('hidden');
+    document.getElementById('authError').classList.add('hidden');
+    document.getElementById('loginPassword').value = '';
+    applyStoreBrand();
+    render();
+    startSyncLoop();
+  }
+
+  function lockApp() {
+    try { sessionStorage.removeItem(SESSION_KEY); } catch {}
+    clearInterval(syncTimer);
+    document.getElementById('profileModal').classList.add('hidden');
+    document.getElementById('appShell').classList.add('hidden');
+    document.getElementById('authScreen').classList.remove('hidden');
+    document.getElementById('loginPassword').value = '';
+    document.getElementById('authError').classList.add('hidden');
+    updateAuthScreenUI();
+  }
+
+  function updateAuthScreenUI() {
+    const bioBtn = document.getElementById('biometricLoginBtn');
+    const bioTxt = document.getElementById('biometricBtnText');
+    if (!bioBtn || !bioTxt) return;
+    if (authConfig.bioCredId) {
+      bioTxt.textContent = 'الدخول ببصمة اليد';
+    } else {
+      bioTxt.textContent = 'الدخول ببصمة اليد (يتطلب التفعيل أولاً)';
+    }
+  }
+
+  function updateProfileModalUI() {
+    document.getElementById('profileStoreName').value = authConfig.storeName || 'تسالي فاهم';
+    document.getElementById('profileUsername').value = authConfig.username || 'bashar';
+    document.getElementById('profileNewPassword').value = '';
+    document.getElementById('profileDisplayName').textContent = authConfig.username || 'bashar';
+    document.getElementById('profileAvatar').textContent = (authConfig.username || 'B').slice(0, 1).toUpperCase();
+    const bioTxt = document.getElementById('bioStatusText');
+    const remBtn = document.getElementById('removeBioBtn');
+    const bannerSub = document.getElementById('profileBioStatus');
+    if (authConfig.bioCredId) {
+      bioTxt.textContent = 'البصمة مفعلة وجاهزة للدخول السريع';
+      bannerSub.textContent = 'حساب المدير • البصمة مفعلة';
+      remBtn.classList.remove('hidden');
+    } else {
+      bioTxt.textContent = isWebAuthnSupported()
+        ? 'غير مفعلة بعد — اضغط لتفعيل بصمة اليد أو الوجه'
+        : 'متوفرة عند فتح التطبيق عبر HTTPS على الجوال';
+      bannerSub.textContent = 'حساب المدير • دخول بكلمة السر';
+      remBtn.classList.add('hidden');
+    }
+  }
+
+  async function registerBiometric() {
+    if (!isWebAuthnSupported()) {
+      toast('البصمة تتطلب فتح التطبيق عبر HTTPS على جهاز يدعم البصمة');
+      return;
+    }
+    try {
+      const challenge = crypto.getRandomValues(new Uint8Array(32));
+      const userId = crypto.getRandomValues(new Uint8Array(16));
+      const cred = await navigator.credentials.create({
+        publicKey: {
+          challenge,
+          rp: { name: authConfig.storeName || 'تسالي فاهم' },
+          user: {
+            id: userId,
+            name: authConfig.username,
+            displayName: authConfig.username
+          },
+          pubKeyCredParams: [
+            { type: 'public-key', alg: -7 },
+            { type: 'public-key', alg: -257 }
+          ],
+          authenticatorSelection: {
+            authenticatorAttachment: 'platform',
+            userVerification: 'required',
+            residentKey: 'preferred'
+          },
+          timeout: 60000
+        }
+      });
+      if (cred && cred.rawId) {
+        authConfig.bioCredId = bufToB64Url(cred.rawId);
+        safeSet(AUTH_KEY, authConfig);
+        updateProfileModalUI();
+        updateAuthScreenUI();
+        toast('تم تفعيل بصمة اليد بنجاح!');
+      }
+    } catch (err) {
+      toast('لم تكتمل عملية تسجيل البصمة');
+    }
+  }
+
+  async function loginWithBiometric() {
+    const errBox = document.getElementById('authError');
+    errBox.classList.add('hidden');
+    if (!isWebAuthnSupported()) {
+      errBox.textContent = 'البصمة متاحة فقط عبر رابط HTTPS على جهاز يدعم البصمة. استخدم كلمة السر 0709.';
+      errBox.classList.remove('hidden');
+      return;
+    }
+    if (!authConfig.bioCredId) {
+      errBox.textContent = 'سجل دخولك أولاً باسم المستخدم وكلمة السر (0709) ثم فعّل البصمة من الصفحة الشخصية.';
+      errBox.classList.remove('hidden');
+      return;
+    }
+    try {
+      const challenge = crypto.getRandomValues(new Uint8Array(32));
+      const assertion = await navigator.credentials.get({
+        publicKey: {
+          challenge,
+          allowCredentials: [{ type: 'public-key', id: b64UrlToBuf(authConfig.bioCredId) }],
+          userVerification: 'required',
+          timeout: 60000
+        }
+      });
+      if (assertion) {
+        unlockApp();
+        toast(`أهلاً بك يا ${authConfig.username}`);
+      }
+    } catch {
+      errBox.textContent = 'تعذر التحقق من البصمة، حاول مرة أخرى أو أدخل كلمة السر.';
+      errBox.classList.remove('hidden');
+    }
+  }
 
   function isSyncConfigured() {
     return Boolean(syncConfig.dbUrl && syncConfig.syncCode);
@@ -365,21 +608,59 @@
       }
     });
 
-    // Fixed list
-    document.getElementById('fixedTotalBadge').textContent = money(totalFixed);
+    // Fixed list (grouped & sorted by category)
+    document.getElementById('fixedTotalBadge').textContent = `${money(totalFixed)} / شهر`;
     const fxWrap = document.getElementById('fixedList');
     if (!state.fixed.length) {
-      fxWrap.innerHTML = `<div class="empty-state">أضف الإيجار، الرواتب، الكهرباء، النت... من الأسفل.</div>`;
+      fxWrap.innerHTML = `<div class="empty-state">أضف الإيجار السنوي، العمال ورواتبهم، الكهرباء أو أي تكلفة ثابتة من الأسفل.</div>`;
     } else {
-      fxWrap.innerHTML = state.fixed.map(f => `
-        <div class="fixed-item">
-          <span class="fixed-name">${esc(f.name)}</span>
-          <div class="fixed-right">
-            <span class="fixed-amt tabular">${money(f.amount)}</span>
-            <button type="button" class="icon-btn no-print" data-del-fixed="${esc(f.id)}" aria-label="حذف">✕</button>
-          </div>
-        </div>
-      `).join('');
+      const grouped = { rent: [], workers: [], utility: [], other: [] };
+      state.fixed.forEach(f => {
+        const cat = inferFixedCategory(f);
+        grouped[cat].push(f);
+      });
+
+      const groupHtml = Object.keys(FIXED_CATS)
+        .sort((a, b) => FIXED_CATS[a].order - FIXED_CATS[b].order)
+        .filter(cat => grouped[cat].length > 0)
+        .map(cat => {
+          const items = grouped[cat];
+          const catSum = items.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+          return `
+            <div class="fixed-group">
+              <div class="fixed-group-title">
+                <span>${FIXED_CATS[cat].label}</span>
+                <span class="tabular">${money(catSum)}</span>
+              </div>
+              ${items.map(f => {
+                let sub = '';
+                if (cat === 'workers' && f.workerCount && f.workerSalary) {
+                  sub = `${f.workerCount} عمال × ${money(f.workerSalary)} شهرياً`;
+                } else if (f.billing === 'annual' && f.rawAmount) {
+                  sub = `${money(f.rawAmount)} سنوياً ÷ 12`;
+                }
+                return `
+                  <div class="fixed-item">
+                    <div class="fixed-item-info">
+                      <span class="fixed-name">${esc(f.name)}</span>
+                      ${sub ? `<span class="fixed-sub tabular">${esc(sub)}</span>` : ''}
+                    </div>
+                    <div class="fixed-right">
+                      <span class="fixed-amt tabular">${money(f.amount)}</span>
+                      <button type="button" class="chip-btn no-print" data-edit-fixed="${esc(f.id)}" style="padding:3px 8px; font-size:0.72rem;">تعديل</button>
+                      <button type="button" class="icon-btn no-print" data-del-fixed="${esc(f.id)}" aria-label="حذف">✕</button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `;
+        }).join('');
+
+      fxWrap.innerHTML = groupHtml;
+      fxWrap.querySelectorAll('[data-edit-fixed]').forEach(btn => {
+        btn.addEventListener('click', () => openEditFixed(btn.dataset.editFixed));
+      });
       fxWrap.querySelectorAll('[data-del-fixed]').forEach(btn => {
         btn.addEventListener('click', () => {
           const id = btn.dataset.delFixed;
@@ -399,6 +680,82 @@
     });
 
     const details = document.getElementById('detailsContent');
+
+    if (detailView === 'months') {
+      const monthSet = new Set([activeMonth]);
+      state.entries.forEach(e => {
+        const mk = monthOf(e.date);
+        if (mk && mk.length === 7) monthSet.add(mk);
+      });
+      const allMonths = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+
+      let grandInc = 0;
+      let grandOut = 0;
+      let grandNet = 0;
+      const monthRows = allMonths.map(mk => {
+        const mEntries = state.entries.filter(e => monthOf(e.date) === mk);
+        const inc = mEntries.filter(e => e.type === 'income').reduce((s, e) => s + (Number(e.amount) || 0), 0);
+        const exp = mEntries.filter(e => e.type === 'expense').reduce((s, e) => s + (Number(e.amount) || 0), 0);
+        const net = inc - exp - totalFixed;
+        grandInc += inc;
+        grandOut += exp + totalFixed;
+        grandNet += net;
+        return { mk, inc, exp, fixed: totalFixed, net };
+      });
+
+      details.innerHTML = `
+        <div class="months-summary-strip">
+          <div class="months-mini-card">
+            <span>إجمالي الدخل (${allMonths.length} شهر)</span>
+            <strong class="tabular c-income">${money(grandInc)}</strong>
+          </div>
+          <div class="months-mini-card">
+            <span>إجمالي الخرج والثابتة</span>
+            <strong class="tabular c-expense">${money(grandOut)}</strong>
+          </div>
+          <div class="months-mini-card">
+            <span>صافي كل الشهور</span>
+            <strong class="tabular ${grandNet >= 0 ? 'c-income' : 'c-expense'}">${money(grandNet)}</strong>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>الشهر</th>
+                <th>الدخل</th>
+                <th>الخرج</th>
+                <th>الثابتة</th>
+                <th>صافي الشهر</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${monthRows.map(r => `
+                <tr class="month-row-btn ${r.mk === activeMonth ? 'month-row-active' : ''}" data-pick-month="${esc(r.mk)}">
+                  <td style="font-weight:800;">${formatMonth(r.mk)}</td>
+                  <td class="tabular c-income" style="font-weight:700;">${money(r.inc)}</td>
+                  <td class="tabular c-expense" style="font-weight:700;">${money(r.exp)}</td>
+                  <td class="tabular c-fixed" style="font-weight:700;">${money(r.fixed)}</td>
+                  <td class="tabular ${r.net >= 0 ? 'c-income' : 'c-expense'}" style="font-weight:800;">${money(r.net)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        <p class="helper-note" style="margin-top:8px;">اضغط على أي شهر لعرض تفاصيل أيامه وحركاته بالأعلى.</p>
+      `;
+
+      details.querySelectorAll('[data-pick-month]').forEach(row => {
+        row.addEventListener('click', () => {
+          activeMonth = row.dataset.pickMonth;
+          detailView = 'daily';
+          render();
+          toast(`تم عرض حساب شهر ${formatMonth(activeMonth)}`);
+        });
+      });
+      return;
+    }
+
     if (!monthEntries.length) {
       details.innerHTML = `<div class="empty-state">لا توجد بيانات مسجلة في ${formatMonth(activeMonth)} بعد.</div>`;
       return;
@@ -451,6 +808,7 @@
               <div class="list-meta tabular">${formatDay(e.date)} • ${isInc ? 'دخل' : 'خرج'}</div>
             </div>
             <div class="list-actions">
+              ${e.image ? `<button type="button" class="entry-thumb-btn no-print" data-view-img="${esc(e.id)}" title="عرض الصورة"><img src="${esc(e.image)}" alt="صورة" /></button>` : ''}
               <span class="tabular ${isInc ? 'c-income' : 'c-expense'}" style="font-weight:800;" dir="ltr">${isInc ? '+' : '-'}${money(e.amount).replace(' ر.س', '')} ر.س</span>
               <button type="button" class="chip-btn no-print" data-edit="${esc(e.id)}" style="padding:4px 9px;">تعديل</button>
               <button type="button" class="icon-btn no-print" data-del="${esc(e.id)}" aria-label="حذف">✕</button>
@@ -459,6 +817,14 @@
         `;
       }).join('');
 
+      details.querySelectorAll('[data-view-img]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const item = state.entries.find(x => x.id === btn.dataset.viewImg);
+          if (item && item.image) {
+            openImageModal(item.image, item.note || formatDay(item.date));
+          }
+        });
+      });
       details.querySelectorAll('[data-edit]').forEach(btn => {
         btn.addEventListener('click', () => openEdit(btn.dataset.edit));
       });
@@ -489,9 +855,19 @@
     if (!e) return;
     editingId = id;
     editType = e.type;
+    pendingEditImage = e.image || '';
     document.getElementById('editAmount').value = e.amount;
     document.getElementById('editDate').value = e.date;
     document.getElementById('editNote').value = e.note || '';
+    const editWrap = document.getElementById('editImagePreviewWrap');
+    const editImg = document.getElementById('editImagePreview');
+    if (pendingEditImage) {
+      editImg.src = pendingEditImage;
+      editWrap.classList.remove('hidden');
+    } else {
+      editImg.src = '';
+      editWrap.classList.add('hidden');
+    }
     renderEditType();
     document.getElementById('editModal').classList.remove('hidden');
   }
@@ -571,6 +947,26 @@
     });
   });
 
+  document.getElementById('entryImageInput').addEventListener('change', async (ev) => {
+    const file = ev.target.files[0];
+    if (!file) return;
+    try {
+      pendingEntryImage = await compressImage(file);
+      document.getElementById('entryImagePreview').src = pendingEntryImage;
+      document.getElementById('entryImagePreviewWrap').classList.remove('hidden');
+      toast('تم إرفاق الصورة');
+    } catch {
+      toast('تعذر قراءة الصورة');
+    }
+    ev.target.value = '';
+  });
+
+  document.getElementById('entryImageClear').addEventListener('click', () => {
+    pendingEntryImage = '';
+    document.getElementById('entryImagePreview').src = '';
+    document.getElementById('entryImagePreviewWrap').classList.add('hidden');
+  });
+
   document.getElementById('addEntryBtn').addEventListener('click', () => {
     const amount = parseFloat(document.getElementById('entryAmount').value);
     if (!amount || amount <= 0) {
@@ -588,6 +984,7 @@
       note,
       updatedAt: Date.now()
     };
+    if (pendingEntryImage) item.image = pendingEntryImage;
     if (state.isDemo) {
       state.entries = [];
       state.fixed = [];
@@ -599,30 +996,157 @@
     queueOp('entries', item.id, 'put', item);
     document.getElementById('entryAmount').value = '';
     document.getElementById('entryNote').value = '';
+    pendingEntryImage = '';
+    document.getElementById('entryImagePreview').src = '';
+    document.getElementById('entryImagePreviewWrap').classList.add('hidden');
     render();
     toast(entryType === 'income' ? 'تم تسجيل الدخل' : 'تم تسجيل الخرج');
   });
 
-  document.getElementById('addFixedBtn').addEventListener('click', () => {
-    const name = document.getElementById('fixedName').value.trim();
-    const amount = parseFloat(document.getElementById('fixedAmount').value);
-    if (!name || !amount || amount <= 0) {
-      toast('اكتب اسم التكلفة والمبلغ');
-      return;
+  function updateFixedBuilderUI() {
+    document.querySelectorAll('.fcat-btn').forEach(btn => {
+      btn.className = 'seg-btn fcat-btn';
+      if (btn.dataset.fcat === fixedCategory) btn.classList.add('active-tab');
+    });
+    document.getElementById('fcatRent').classList.toggle('hidden', fixedCategory !== 'rent');
+    document.getElementById('fcatWorkers').classList.toggle('hidden', fixedCategory !== 'workers');
+    document.getElementById('fcatGeneral').classList.toggle('hidden', fixedCategory !== 'utility' && fixedCategory !== 'other');
+    if (fixedCategory === 'utility') {
+      document.getElementById('fixedName').placeholder = 'مثلاً: كهرباء، ماء، نت، غاز...';
+    } else if (fixedCategory === 'other') {
+      document.getElementById('fixedName').placeholder = 'مثلاً: صيانة، تسويق، تأمين...';
     }
+    updateFixedPreviews();
+  }
+
+  function updateFixedPreviews() {
+    // Rent preview
+    const rentAmt = parseFloat(document.getElementById('rentAmount').value);
+    const rentPer = document.getElementById('rentPeriod').value;
+    const rentPrev = document.getElementById('rentPreview');
+    if (rentAmt > 0) {
+      const monthly = rentPer === 'annual' ? round2(rentAmt / 12) : round2(rentAmt);
+      rentPrev.textContent = rentPer === 'annual'
+        ? `الإيجار الشهري: ${money(monthly)} (${money(rentAmt)} ÷ 12 شهر)`
+        : `الإيجار الشهري: ${money(monthly)}`;
+      rentPrev.classList.remove('hidden');
+    } else {
+      rentPrev.classList.add('hidden');
+    }
+
+    // Workers preview
+    const wCount = parseInt(document.getElementById('workersCount').value, 10);
+    const wSalary = parseFloat(document.getElementById('workerSalary').value);
+    const wPrev = document.getElementById('workersPreview');
+    if (wCount > 0 && wSalary > 0) {
+      const total = round2(wCount * wSalary);
+      wPrev.textContent = `إجمالي رواتب العمال شهرياً: ${money(total)} (${wCount} × ${money(wSalary)})`;
+      wPrev.classList.remove('hidden');
+    } else {
+      wPrev.classList.add('hidden');
+    }
+
+    // General preview
+    const gAmt = parseFloat(document.getElementById('fixedAmount').value);
+    const gPer = document.getElementById('fixedPeriod').value;
+    const gPrev = document.getElementById('generalPreview');
+    if (gAmt > 0 && gPer === 'annual') {
+      gPrev.textContent = `المبلغ الشهري المحسوب: ${money(round2(gAmt / 12))} (${money(gAmt)} ÷ 12 شهر)`;
+      gPrev.classList.remove('hidden');
+    } else {
+      gPrev.classList.add('hidden');
+    }
+  }
+
+  document.querySelectorAll('.fcat-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      fixedCategory = btn.dataset.fcat;
+      updateFixedBuilderUI();
+    });
+  });
+
+  ['rentAmount', 'rentPeriod', 'workersCount', 'workerSalary', 'fixedAmount', 'fixedPeriod'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', updateFixedPreviews);
+    if (el && el.tagName === 'SELECT') el.addEventListener('change', updateFixedPreviews);
+  });
+
+  document.getElementById('addFixedBtn').addEventListener('click', () => {
+    let item = null;
+
+    if (fixedCategory === 'rent') {
+      const rawAmount = parseFloat(document.getElementById('rentAmount').value);
+      const billing = document.getElementById('rentPeriod').value;
+      if (!rawAmount || rawAmount <= 0) {
+        toast('اكتب مبلغ الإيجار أولاً');
+        document.getElementById('rentAmount').focus();
+        return;
+      }
+      const monthly = billing === 'annual' ? round2(rawAmount / 12) : round2(rawAmount);
+      item = {
+        id: uid(),
+        category: 'rent',
+        name: billing === 'annual' ? 'إيجار المحل (سنوي)' : 'إيجار المحل',
+        billing,
+        rawAmount: round2(rawAmount),
+        amount: monthly,
+        updatedAt: Date.now()
+      };
+      document.getElementById('rentAmount').value = '';
+    } else if (fixedCategory === 'workers') {
+      const workerCount = parseInt(document.getElementById('workersCount').value, 10);
+      const workerSalary = parseFloat(document.getElementById('workerSalary').value);
+      if (!workerCount || workerCount <= 0 || !workerSalary || workerSalary <= 0) {
+        toast('اكتب عدد العمال وراتب كل عامل');
+        return;
+      }
+      const monthly = round2(workerCount * workerSalary);
+      item = {
+        id: uid(),
+        category: 'workers',
+        name: `رواتب العمال (${workerCount})`,
+        billing: 'monthly',
+        workerCount,
+        workerSalary: round2(workerSalary),
+        rawAmount: monthly,
+        amount: monthly,
+        updatedAt: Date.now()
+      };
+      document.getElementById('workersCount').value = '';
+      document.getElementById('workerSalary').value = '';
+    } else {
+      const name = document.getElementById('fixedName').value.trim();
+      const rawAmount = parseFloat(document.getElementById('fixedAmount').value);
+      const billing = document.getElementById('fixedPeriod').value;
+      if (!name || !rawAmount || rawAmount <= 0) {
+        toast('اكتب اسم التكلفة والمبلغ');
+        return;
+      }
+      const monthly = billing === 'annual' ? round2(rawAmount / 12) : round2(rawAmount);
+      item = {
+        id: uid(),
+        category: fixedCategory,
+        name,
+        billing,
+        rawAmount: round2(rawAmount),
+        amount: monthly,
+        updatedAt: Date.now()
+      };
+      document.getElementById('fixedName').value = '';
+      document.getElementById('fixedAmount').value = '';
+    }
+
     if (state.isDemo) {
       state.entries = [];
       state.fixed = [];
       state.isDemo = false;
     }
-    const item = { id: uid(), name, amount: Math.round(amount * 100) / 100, updatedAt: Date.now() };
     state.fixed.push(item);
     saveLocal();
     queueOp('fixed', item.id, 'put', item);
-    document.getElementById('fixedName').value = '';
-    document.getElementById('fixedAmount').value = '';
+    updateFixedPreviews();
     render();
-    toast('تمت إضافة التكلفة الثابتة');
+    toast('تمت إضافة وترتيب التكلفة الثابتة');
   });
 
   document.querySelectorAll('.view-btn').forEach(btn => {
@@ -671,6 +1195,30 @@
       renderEditType();
     });
   });
+  document.getElementById('editImageInput').addEventListener('change', async (ev) => {
+    const file = ev.target.files[0];
+    if (!file) return;
+    try {
+      pendingEditImage = await compressImage(file);
+      document.getElementById('editImagePreview').src = pendingEditImage;
+      document.getElementById('editImagePreviewWrap').classList.remove('hidden');
+      toast('تم تحديث الصورة');
+    } catch {
+      toast('تعذر قراءة الصورة');
+    }
+    ev.target.value = '';
+  });
+
+  document.getElementById('editImageClear').addEventListener('click', () => {
+    pendingEditImage = '';
+    document.getElementById('editImagePreview').src = '';
+    document.getElementById('editImagePreviewWrap').classList.add('hidden');
+  });
+
+  document.getElementById('imageCloseBtn').addEventListener('click', () => {
+    document.getElementById('imageModal').classList.add('hidden');
+  });
+
   document.getElementById('editCloseBtn').addEventListener('click', () => document.getElementById('editModal').classList.add('hidden'));
   document.getElementById('editSaveBtn').addEventListener('click', () => {
     const amt = parseFloat(document.getElementById('editAmount').value);
@@ -685,6 +1233,8 @@
         note: document.getElementById('editNote').value.trim(),
         updatedAt: Date.now()
       };
+      if (pendingEditImage) updated.image = pendingEditImage;
+      else delete updated.image;
       state.entries[idx] = updated;
       saveLocal();
       queueOp('entries', updated.id, 'put', updated);
@@ -692,6 +1242,170 @@
       toast('تم حفظ التعديل');
     }
     document.getElementById('editModal').classList.add('hidden');
+  });
+
+  // Edit Fixed Cost Modal
+  function updateEditFixedPreview() {
+    const f = state.fixed.find(x => x.id === editingFixedId);
+    const prev = document.getElementById('editFixedPreview');
+    if (!f) { prev.classList.add('hidden'); return; }
+    const cat = inferFixedCategory(f);
+    if (cat === 'workers') {
+      const c = parseInt(document.getElementById('editWorkersCount').value, 10) || 0;
+      const s = parseFloat(document.getElementById('editWorkerSalary').value) || 0;
+      prev.textContent = `الإجمالي الشهري: ${money(round2(c * s))} (${c} × ${money(s)})`;
+      prev.classList.remove('hidden');
+    } else {
+      const amt = parseFloat(document.getElementById('editFixedRawAmount').value) || 0;
+      const per = document.getElementById('editFixedPeriod').value;
+      const m = per === 'annual' ? round2(amt / 12) : round2(amt);
+      prev.textContent = per === 'annual'
+        ? `الحساب الشهري: ${money(m)} (${money(amt)} ÷ 12)`
+        : `الحساب الشهري: ${money(m)}`;
+      prev.classList.remove('hidden');
+    }
+  }
+
+  function openEditFixed(id) {
+    const f = state.fixed.find(x => x.id === id);
+    if (!f) return;
+    editingFixedId = id;
+    const cat = inferFixedCategory(f);
+    document.getElementById('editFixedName').value = f.name || '';
+    const isWorkers = cat === 'workers';
+    document.getElementById('editFixedWorkersWrap').classList.toggle('hidden', !isWorkers);
+    document.getElementById('editFixedStandardWrap').classList.toggle('hidden', isWorkers);
+
+    if (isWorkers) {
+      document.getElementById('editWorkersCount').value = f.workerCount || 1;
+      document.getElementById('editWorkerSalary').value = f.workerSalary || f.amount || 0;
+    } else {
+      document.getElementById('editFixedRawAmount').value = f.rawAmount || f.amount || 0;
+      document.getElementById('editFixedPeriod').value = f.billing === 'annual' ? 'annual' : 'monthly';
+    }
+    updateEditFixedPreview();
+    document.getElementById('editFixedModal').classList.remove('hidden');
+  }
+
+  ['editWorkersCount', 'editWorkerSalary', 'editFixedRawAmount', 'editFixedPeriod'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', updateEditFixedPreview);
+    if (el && el.tagName === 'SELECT') el.addEventListener('change', updateEditFixedPreview);
+  });
+
+  document.getElementById('editFixedCloseBtn').addEventListener('click', () => {
+    document.getElementById('editFixedModal').classList.add('hidden');
+  });
+
+  document.getElementById('editFixedSaveBtn').addEventListener('click', () => {
+    const idx = state.fixed.findIndex(x => x.id === editingFixedId);
+    if (idx < 0) return;
+    const f = state.fixed[idx];
+    const cat = inferFixedCategory(f);
+    const name = document.getElementById('editFixedName').value.trim();
+    if (!name) { toast('اكتب اسم التكلفة'); return; }
+
+    let updated = { ...f, category: cat, name, updatedAt: Date.now() };
+    if (cat === 'workers') {
+      const workerCount = parseInt(document.getElementById('editWorkersCount').value, 10);
+      const workerSalary = parseFloat(document.getElementById('editWorkerSalary').value);
+      if (!workerCount || workerCount <= 0 || !workerSalary || workerSalary <= 0) {
+        toast('اكتب عدد العمال والراتب بشكل صحيح');
+        return;
+      }
+      const monthly = round2(workerCount * workerSalary);
+      updated.workerCount = workerCount;
+      updated.workerSalary = round2(workerSalary);
+      updated.rawAmount = monthly;
+      updated.billing = 'monthly';
+      updated.amount = monthly;
+      if (/^رواتب العمال \(\d+\)$/.test(name)) {
+        updated.name = `رواتب العمال (${workerCount})`;
+      }
+    } else {
+      const rawAmount = parseFloat(document.getElementById('editFixedRawAmount').value);
+      const billing = document.getElementById('editFixedPeriod').value;
+      if (!rawAmount || rawAmount <= 0) {
+        toast('اكتب مبلغاً صحيحاً');
+        return;
+      }
+      updated.rawAmount = round2(rawAmount);
+      updated.billing = billing;
+      updated.amount = billing === 'annual' ? round2(rawAmount / 12) : round2(rawAmount);
+    }
+
+    state.fixed[idx] = updated;
+    saveLocal();
+    queueOp('fixed', updated.id, 'put', updated);
+    render();
+    document.getElementById('editFixedModal').classList.add('hidden');
+    toast('تم تعديل التكلفة الثابتة');
+  });
+
+  // Auth & Profile handlers
+  document.getElementById('togglePassBtn').addEventListener('click', () => {
+    const inp = document.getElementById('loginPassword');
+    const btn = document.getElementById('togglePassBtn');
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    btn.textContent = show ? 'إخفاء' : 'إظهار';
+  });
+
+  document.getElementById('loginForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const u = document.getElementById('loginUsername').value.trim().toLowerCase();
+    const p = document.getElementById('loginPassword').value.trim();
+    const errBox = document.getElementById('authError');
+    if (u === authConfig.username.trim().toLowerCase() && p === authConfig.password) {
+      unlockApp();
+      toast(`أهلاً بك يا ${authConfig.username}`);
+    } else {
+      errBox.textContent = 'اسم المستخدم أو كلمة السر غير صحيحة';
+      errBox.classList.remove('hidden');
+    }
+  });
+
+  document.getElementById('biometricLoginBtn').addEventListener('click', loginWithBiometric);
+
+  document.getElementById('openProfileBtn').addEventListener('click', () => {
+    updateProfileModalUI();
+    document.getElementById('profileModal').classList.remove('hidden');
+  });
+
+  document.getElementById('profileCloseBtn').addEventListener('click', () => {
+    document.getElementById('profileModal').classList.add('hidden');
+  });
+
+  document.getElementById('logoutBtn').addEventListener('click', () => {
+    lockApp();
+    toast('تم قفل التطبيق');
+  });
+
+  document.getElementById('saveProfileBtn').addEventListener('click', () => {
+    const storeName = document.getElementById('profileStoreName').value.trim() || 'تسالي فاهم';
+    const username = document.getElementById('profileUsername').value.trim();
+    const newPass = document.getElementById('profileNewPassword').value.trim();
+    if (!username) {
+      toast('اكتب اسم المستخدم');
+      return;
+    }
+    authConfig.storeName = storeName;
+    authConfig.username = username;
+    if (newPass) authConfig.password = newPass;
+    safeSet(AUTH_KEY, authConfig);
+    applyStoreBrand();
+    updateProfileModalUI();
+    document.getElementById('profileModal').classList.add('hidden');
+    toast('تم حفظ إعدادات الحساب');
+  });
+
+  document.getElementById('registerBioBtn').addEventListener('click', registerBiometric);
+  document.getElementById('removeBioBtn').addEventListener('click', () => {
+    authConfig.bioCredId = '';
+    safeSet(AUTH_KEY, authConfig);
+    updateProfileModalUI();
+    updateAuthScreenUI();
+    toast('تم إلغاء البصمة');
   });
 
   // Sync modal
@@ -746,7 +1460,7 @@
   });
 
   // Close modals on backdrop tap
-  ['editModal', 'syncModal', 'iosInstallModal', 'confirmModal'].forEach(id => {
+  ['editModal', 'imageModal', 'editFixedModal', 'profileModal', 'syncModal', 'iosInstallModal', 'confirmModal'].forEach(id => {
     document.getElementById(id).addEventListener('click', (e) => {
       if (e.target.id === id) document.getElementById(id).classList.add('hidden');
     });
@@ -798,9 +1512,9 @@
   });
 
   // Network & foreground sync triggers
-  window.addEventListener('online', () => flushAndPull());
+  window.addEventListener('online', () => { if (isUnlocked()) flushAndPull(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') flushAndPull();
+    if (document.visibilityState === 'visible' && isUnlocked()) flushAndPull();
   });
 
   // Register Service Worker
@@ -812,8 +1526,15 @@
 
   // Boot
   document.getElementById('entryDate').value = todayISO();
+  applyStoreBrand();
   updateInstallButton();
   updateSyncUI();
-  render();
-  startSyncLoop();
+  updateFixedBuilderUI();
+  updateAuthScreenUI();
+  if (isUnlocked()) {
+    unlockApp();
+  } else {
+    document.getElementById('authScreen').classList.remove('hidden');
+    document.getElementById('appShell').classList.add('hidden');
+  }
 })();

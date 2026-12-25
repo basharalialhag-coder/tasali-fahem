@@ -22,14 +22,49 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <!-- Lock / Login Screen -->
+  <div id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <img src="./icons/logo.png" alt="شعار تسالي فاهم" class="auth-logo" />
+        <h1 id="authStoreTitle">تسالي فاهم</h1>
+        <p class="auth-subtitle">تسجيل الدخول لإدارة الحسابات والتكاليف</p>
+      </div>
+
+      <form id="loginForm" class="auth-form" autocomplete="on">
+        <div class="field">
+          <label for="loginUsername">اسم المستخدم</label>
+          <input id="loginUsername" type="text" dir="ltr" autocomplete="username" placeholder="bashar" class="input" required />
+        </div>
+
+        <div class="field">
+          <label for="loginPassword">كلمة السر</label>
+          <div class="pass-wrap">
+            <input id="loginPassword" type="password" dir="ltr" inputmode="numeric" autocomplete="current-password" placeholder="••••" class="input tabular" required />
+            <button id="togglePassBtn" type="button" class="pass-eye" aria-label="إظهار أو إخفاء كلمة السر">إظهار</button>
+          </div>
+        </div>
+
+        <div id="authError" class="auth-error hidden"></div>
+
+        <button id="loginBtn" type="submit" class="btn-primary">دخول</button>
+
+        <button id="biometricLoginBtn" type="button" class="btn-biometric">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>
+          <span id="biometricBtnText">الدخول ببصمة اليد</span>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div id="appShell" class="app-shell hidden">
 
     <!-- Header -->
     <header class="app-header">
       <div class="brand">
         <img src="./icons/logo.png" alt="شعار تسالي فاهم" class="brand-logo" />
         <div class="brand-text">
-          <h1>تسالي فاهم</h1>
+          <h1 id="appStoreTitle">تسالي فاهم</h1>
           <button id="openSyncBtn" type="button" class="sync-pill no-print">
             <span id="syncDot" class="sync-dot"></span>
             <span id="syncLabel">محلي فقط • اضغط للربط</span>
@@ -48,6 +83,10 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
           </button>
         </div>
+        <button id="openProfileBtn" type="button" class="profile-pill" title="الصفحة الشخصية">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <span id="headerUsername">bashar</span>
+        </button>
       </div>
     </header>
 
@@ -87,32 +126,109 @@
           <input id="entryNote" type="text" maxlength="80" placeholder="مثلاً: مبيعات اليوم، بطاطس وزيت..." class="input" />
         </div>
 
+        <div class="img-attach-row">
+          <label class="img-attach-btn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+            <span>إرفاق صورة / فاتورة (اختياري)</span>
+            <input id="entryImageInput" type="file" accept="image/*" hidden />
+          </label>
+          <div id="entryImagePreviewWrap" class="img-preview-wrap hidden">
+            <img id="entryImagePreview" src="" alt="معاينة" class="img-thumb" />
+            <button id="entryImageClear" type="button" class="icon-btn" aria-label="حذف الصورة">✕</button>
+          </div>
+        </div>
+
         <button id="addEntryBtn" type="button" class="btn-primary">حفظ</button>
       </div>
 
-      <!-- 2) Fixed Monthly Costs -->
+      <!-- 2) Structured Fixed Monthly Costs -->
       <div class="card">
         <div class="card-head">
-          <h2 class="card-title">التكاليف الثابتة (شهرياً)</h2>
-          <span id="fixedTotalBadge" class="badge-fixed tabular">0 ر.س</span>
+          <div>
+            <h2 class="card-title">حاسبة التكاليف الثابتة</h2>
+            <div class="helper-note">أضف الإيجار السنوي أو العمال أو الكهرباء ونرتبها ونقسمها على الشهر تلقائياً</div>
+          </div>
+          <span id="fixedTotalBadge" class="badge-fixed tabular">0 ر.س / شهر</span>
         </div>
 
         <div id="fixedList" class="fixed-list"></div>
 
-        <div class="fixed-add-row">
-          <input id="fixedName" type="text" maxlength="40" placeholder="إيجار، راتب، كهرباء، نت..." class="input input-name" />
-          <input id="fixedAmount" type="number" step="0.01" min="0" inputmode="decimal" placeholder="المبلغ" class="input input-amt tabular" />
-          <button id="addFixedBtn" type="button" class="btn-add">إضافة</button>
+        <!-- Structured Fixed Cost Builder -->
+        <div class="fixed-builder">
+          <div class="segmented-4">
+            <button type="button" data-fcat="rent" class="seg-btn fcat-btn active-tab">إيجار</button>
+            <button type="button" data-fcat="workers" class="seg-btn fcat-btn">العمال</button>
+            <button type="button" data-fcat="utility" class="seg-btn fcat-btn">كهرباء / فواتير</button>
+            <button type="button" data-fcat="other" class="seg-btn fcat-btn">أخرى</button>
+          </div>
+
+          <!-- Rent inputs -->
+          <div id="fcatRent" class="fcat-panel">
+            <div class="field-row">
+              <div class="field">
+                <label for="rentAmount">مبلغ الإيجار (ر.س)</label>
+                <input id="rentAmount" type="number" step="0.01" min="0" inputmode="decimal" placeholder="مثلاً: 48000" class="input tabular" />
+              </div>
+              <div class="field">
+                <label for="rentPeriod">نوع الدفع</label>
+                <select id="rentPeriod" class="input">
+                  <option value="annual">سنوي (÷ 12 شهر)</option>
+                  <option value="monthly">شهري مباشر</option>
+                </select>
+              </div>
+            </div>
+            <div id="rentPreview" class="calc-preview hidden"></div>
+          </div>
+
+          <!-- Workers inputs -->
+          <div id="fcatWorkers" class="fcat-panel hidden">
+            <div class="field-row">
+              <div class="field">
+                <label for="workersCount">عدد العمال</label>
+                <input id="workersCount" type="number" step="1" min="1" inputmode="numeric" placeholder="مثلاً: 2" class="input tabular" />
+              </div>
+              <div class="field">
+                <label for="workerSalary">راتب العامل الواحد (شهرياً)</label>
+                <input id="workerSalary" type="number" step="0.01" min="0" inputmode="decimal" placeholder="مثلاً: 1500" class="input tabular" />
+              </div>
+            </div>
+            <div id="workersPreview" class="calc-preview hidden"></div>
+          </div>
+
+          <!-- Utility / Other inputs -->
+          <div id="fcatGeneral" class="fcat-panel hidden">
+            <div class="field">
+              <label for="fixedName">اسم التكلفة</label>
+              <input id="fixedName" type="text" maxlength="40" placeholder="مثلاً: كهرباء، ماء، نت، صيانة..." class="input" />
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="fixedAmount">المبلغ (ر.س)</label>
+                <input id="fixedAmount" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0" class="input tabular" />
+              </div>
+              <div class="field">
+                <label for="fixedPeriod">التكرار</label>
+                <select id="fixedPeriod" class="input">
+                  <option value="monthly">شهري</option>
+                  <option value="annual">سنوي (÷ 12 شهر)</option>
+                </select>
+              </div>
+            </div>
+            <div id="generalPreview" class="calc-preview hidden"></div>
+          </div>
+
+          <button id="addFixedBtn" type="button" class="btn-primary" style="min-height:42px;">إضافة وترتيب التكلفة</button>
         </div>
       </div>
     </section>
 
     <!-- Details -->
     <section class="card">
-      <div class="card-head">
-        <h2 class="card-title">التفاصيل</h2>
+      <div class="card-head" style="flex-wrap:wrap;">
+        <h2 class="card-title">التفاصيل والحسابات</h2>
         <div class="seg-compact no-print">
           <button type="button" data-view="daily" class="seg-btn view-btn">ملخص الأيام</button>
+          <button type="button" data-view="months" class="seg-btn view-btn">حساب الشهور</button>
           <button type="button" data-view="list" class="seg-btn view-btn">كل الحركات</button>
         </div>
       </div>
@@ -160,7 +276,116 @@
         <label for="editNote">البيان</label>
         <input id="editNote" type="text" maxlength="80" class="input" />
       </div>
+      <div class="img-attach-row">
+        <label class="img-attach-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+          <span>تغيير / إرفاق صورة</span>
+          <input id="editImageInput" type="file" accept="image/*" hidden />
+        </label>
+        <div id="editImagePreviewWrap" class="img-preview-wrap hidden">
+          <img id="editImagePreview" src="" alt="معاينة" class="img-thumb" />
+          <button id="editImageClear" type="button" class="icon-btn" aria-label="حذف الصورة">✕</button>
+        </div>
+      </div>
       <button id="editSaveBtn" type="button" class="btn-primary">حفظ التعديل</button>
+    </div>
+  </div>
+
+  <!-- Modal: View Attached Image -->
+  <div id="imageModal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:520px;">
+      <div class="modal-head">
+        <h3 id="imageModalTitle">الصورة المرفقة</h3>
+        <button type="button" id="imageCloseBtn" class="icon-btn">✕</button>
+      </div>
+      <img id="imageModalImg" src="" alt="صورة مرفقة" class="lightbox-img" />
+    </div>
+  </div>
+
+  <!-- Modal: Edit Fixed Cost -->
+  <div id="editFixedModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>تعديل التكلفة الثابتة</h3>
+        <button type="button" id="editFixedCloseBtn" class="icon-btn">✕</button>
+      </div>
+      <div class="field">
+        <label for="editFixedName">اسم التكلفة</label>
+        <input id="editFixedName" type="text" maxlength="40" class="input" />
+      </div>
+      <div id="editFixedWorkersWrap" class="field-row hidden">
+        <div class="field">
+          <label for="editWorkersCount">عدد العمال</label>
+          <input id="editWorkersCount" type="number" step="1" min="1" inputmode="numeric" class="input tabular" />
+        </div>
+        <div class="field">
+          <label for="editWorkerSalary">راتب العامل</label>
+          <input id="editWorkerSalary" type="number" step="0.01" min="0" inputmode="decimal" class="input tabular" />
+        </div>
+      </div>
+      <div id="editFixedStandardWrap" class="field-row">
+        <div class="field">
+          <label for="editFixedRawAmount">المبلغ (ر.س)</label>
+          <input id="editFixedRawAmount" type="number" step="0.01" min="0" inputmode="decimal" class="input tabular" />
+        </div>
+        <div class="field">
+          <label for="editFixedPeriod">التكرار</label>
+          <select id="editFixedPeriod" class="input">
+            <option value="monthly">شهري</option>
+            <option value="annual">سنوي (÷ 12)</option>
+          </select>
+        </div>
+      </div>
+      <div id="editFixedPreview" class="calc-preview"></div>
+      <button id="editFixedSaveBtn" type="button" class="btn-primary">حفظ التعديل</button>
+    </div>
+  </div>
+
+  <!-- Modal: Profile & Security -->
+  <div id="profileModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>الصفحة الشخصية والأمان</h3>
+        <button type="button" id="profileCloseBtn" class="icon-btn">✕</button>
+      </div>
+
+      <div class="profile-banner">
+        <div class="profile-avatar" id="profileAvatar">B</div>
+        <div style="min-width:0; flex:1;">
+          <div id="profileDisplayName" style="font-weight:800; font-size:1rem;">bashar</div>
+          <div class="list-meta" id="profileBioStatus">حساب المدير • الدخول مفعل</div>
+        </div>
+        <button id="logoutBtn" type="button" class="btn-secondary" style="color:var(--expense);">قفل / خروج</button>
+      </div>
+
+      <div class="field">
+        <label for="profileStoreName">اسم المحل / التطبيق</label>
+        <input id="profileStoreName" type="text" maxlength="40" class="input" />
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label for="profileUsername">اسم المستخدم</label>
+          <input id="profileUsername" type="text" dir="ltr" maxlength="30" class="input" />
+        </div>
+        <div class="field">
+          <label for="profileNewPassword">كلمة السر الجديدة (اختياري)</label>
+          <input id="profileNewPassword" type="password" dir="ltr" inputmode="numeric" placeholder="اتركه فارغاً للإبقاء" class="input tabular" />
+        </div>
+      </div>
+
+      <button id="saveProfileBtn" type="button" class="btn-primary">حفظ تعديلات الحساب</button>
+
+      <div class="bio-box">
+        <div class="bio-info">
+          <strong>الدخول ببصمة اليد</strong>
+          <span id="bioStatusText" class="list-meta">غير مفعلة على هذا المتصفح بعد</span>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button id="registerBioBtn" type="button" class="btn-secondary" style="flex:1;">تفعيل / تحديث البصمة</button>
+          <button id="removeBioBtn" type="button" class="btn-secondary hidden" style="color:var(--expense);">إلغاء</button>
+        </div>
+      </div>
     </div>
   </div>
 
