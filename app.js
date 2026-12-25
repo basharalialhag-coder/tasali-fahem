@@ -813,7 +813,7 @@
     flushAndPull();
     syncTimer = setInterval(() => {
       if (document.visibilityState === 'visible') flushAndPull();
-    }, 5000);
+    }, 3000);
   }
 
   function toast(msg) {
