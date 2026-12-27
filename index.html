@@ -101,6 +101,7 @@
       <button type="button" data-page="ai" class="nav-tab">🤖 المحلل الذكي</button>
       <button type="button" data-page="closure" class="nav-tab">🔒 التقفيل</button>
       <button type="button" data-page="chart" class="nav-tab">📊 الرسم البياني</button>
+      <button type="button" data-page="notes" class="nav-tab">📝 الملاحظات</button>
     </nav>
 
     <!-- Demo strip -->
@@ -335,6 +336,53 @@
       </section>
     </div>
 
+    <!-- ==================== PAGE 7: NOTES ==================== -->
+    <div id="pageNotes" class="app-page hidden">
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">📝 قائمة الملاحظات</h2>
+            <div class="helper-note">اكتب ملاحظاتك، طلبات الموردين، مواعيد الصيانة، أو تنبيهات المحل</div>
+          </div>
+          <span id="notesCountBadge" class="badge-fixed tabular">0 ملاحظة</span>
+        </div>
+
+        <div id="noteBuilder" class="fixed-builder no-print" style="border-top:0; padding-top:0;">
+          <div class="field-row">
+            <div class="field">
+              <label for="noteTitle">العنوان</label>
+              <input id="noteTitle" type="text" maxlength="60" placeholder="مثلاً: طلبية بطاطس، صيانة..." class="input" />
+            </div>
+            <div class="field">
+              <label for="noteCategory">التصنيف</label>
+              <select id="noteCategory" class="input">
+                <option value="general">عام</option>
+                <option value="suppliers">موردين وطلبات</option>
+                <option value="workers">العمال</option>
+                <option value="maintenance">صيانة</option>
+                <option value="important">مهم جداً</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="noteBody">تفاصيل الملاحظة</label>
+            <textarea id="noteBody" rows="3" maxlength="600" placeholder="اكتب تفاصيل الملاحظة هنا..." class="input note-textarea"></textarea>
+          </div>
+
+          <div class="note-form-footer">
+            <label class="note-pin-check">
+              <input id="notePinned" type="checkbox" />
+              <span>📌 تثبيت في الأعلى</span>
+            </label>
+            <button id="addNoteBtn" type="button" class="btn-primary" style="min-height:42px; flex:1;">+ حفظ الملاحظة</button>
+          </div>
+        </div>
+
+        <div id="notesList" class="notes-list"></div>
+      </section>
+    </div>
+
     <!-- Footer -->
     <footer class="app-footer no-print">
       <span id="saveStatus">محفوظ تلقائياً على جهازك</span>
@@ -393,6 +441,7 @@
       <button type="button" data-page="daily" class="drawer-item active"><span>🏠</span><span>الحساب اليومي</span></button>
       <button type="button" data-page="workers" class="drawer-item"><span>👷</span><span>العمال والرواتب</span></button>
       <button type="button" data-page="costs" class="drawer-item"><span>🧾</span><span>التكاليف الثابتة</span></button>
+      <button type="button" data-page="notes" class="drawer-item"><span>📝</span><span>قائمة الملاحظات</span></button>
       <button type="button" data-page="ai" class="drawer-item"><span>🤖</span><span>المحلل الذكي (AI)</span></button>
       <button type="button" data-page="closure" class="drawer-item"><span>🔒</span><span>التقفيل والأرشيف الشهري</span></button>
       <button type="button" data-page="chart" class="drawer-item"><span>📊</span><span>الرسم البياني الشهري</span></button>
@@ -403,6 +452,41 @@
       <button type="button" id="drawerLockBtn" class="drawer-item" style="color:var(--expense);"><span>🔐</span><span>قفل التطبيق</span></button>
     </div>
   </aside>
+
+  <!-- Modal: Edit Note -->
+  <div id="editNoteModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>تعديل الملاحظة</h3>
+        <button type="button" id="editNoteCloseBtn" class="icon-btn">✕</button>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="editNoteTitle">العنوان</label>
+          <input id="editNoteTitle" type="text" maxlength="60" class="input" />
+        </div>
+        <div class="field">
+          <label for="editNoteCategory">التصنيف</label>
+          <select id="editNoteCategory" class="input">
+            <option value="general">عام</option>
+            <option value="suppliers">موردين وطلبات</option>
+            <option value="workers">العمال</option>
+            <option value="maintenance">صيانة</option>
+            <option value="important">مهم جداً</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="editNoteBody">التفاصيل</label>
+        <textarea id="editNoteBody" rows="4" maxlength="600" class="input note-textarea"></textarea>
+      </div>
+      <label class="note-pin-check">
+        <input id="editNotePinned" type="checkbox" />
+        <span>📌 تثبيت في الأعلى</span>
+      </label>
+      <button id="editNoteSaveBtn" type="button" class="btn-primary">حفظ التعديل</button>
+    </div>
+  </div>
 
   <!-- Modal: Edit Entry -->
   <div id="editModal" class="modal-backdrop hidden">

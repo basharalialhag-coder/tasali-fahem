@@ -163,12 +163,21 @@
       workers: [
         { id: 'demo_w1', name: 'أحمد (عامل)', salary: 1800, startDate: `${mk}-01`, active: true, updatedAt: Date.now() }
       ],
-      closures: {}
+      closures: {},
+      notes: []
     };
   }
 
+  const NOTE_CATS = {
+    general: 'عام',
+    suppliers: 'موردين وطلبات',
+    workers: 'العمال',
+    maintenance: 'صيانة',
+    important: 'مهم جداً'
+  };
+
   function makeEmpty() {
-    return { isDemo: false, entries: [], fixed: [], workers: [], closures: {} };
+    return { isDemo: false, entries: [], fixed: [], workers: [], closures: {}, notes: [] };
   }
 
   function safeGet(key) {
@@ -213,6 +222,7 @@
     if (saved && Array.isArray(saved.entries) && Array.isArray(saved.fixed)) {
       if (!Array.isArray(saved.workers)) saved.workers = [];
       if (!saved.closures || typeof saved.closures !== 'object') saved.closures = {};
+      if (!Array.isArray(saved.notes)) saved.notes = [];
       return saved;
     }
     const syncActive = syncConfig.dbUrl && syncConfig.syncCode;
@@ -239,6 +249,7 @@
   let authConfig = loadAuthConfig();
   let editingFixedId = null;
   let editingWorkerId = null;
+  let editingNoteId = null;
   let pendingEntryImage = '';
   let pendingEditImage = '';
 
@@ -725,11 +736,15 @@
         const remoteClosures = remote.closures && typeof remote.closures === 'object'
           ? { ...remote.closures }
           : {};
+        const remoteNotes = remote.notes && typeof remote.notes === 'object'
+          ? Object.values(remote.notes).filter(x => x && x.id)
+          : [];
 
         // Preserve any ops queued while fetch was in flight
         const entryMap = new Map(remoteEntries.map(e => [e.id, e]));
         const fixedMap = new Map(remoteFixed.map(f => [f.id, f]));
         const workerMap = new Map(remoteWorkers.map(w => [w.id, w]));
+        const noteMap = new Map(remoteNotes.map(n => [n.id, n]));
         Object.entries(pendingOps).forEach(([k, op]) => {
           const [col, id] = k.split('/');
           if (col === 'closures') {
@@ -737,7 +752,7 @@
             else if (op.data) remoteClosures[id] = op.data;
             return;
           }
-          const target = col === 'entries' ? entryMap : (col === 'workers' ? workerMap : fixedMap);
+          const target = col === 'entries' ? entryMap : (col === 'workers' ? workerMap : (col === 'notes' ? noteMap : fixedMap));
           if (op.op === 'del') target.delete(id);
           else if (op.data) target.set(id, op.data);
         });
@@ -745,21 +760,23 @@
         const nextEntries = Array.from(entryMap.values());
         const nextFixed = Array.from(fixedMap.values());
         const nextWorkers = Array.from(workerMap.values());
+        const nextNotes = Array.from(noteMap.values());
 
         const changed = JSON.stringify(state.entries) !== JSON.stringify(nextEntries)
           || JSON.stringify(state.fixed) !== JSON.stringify(nextFixed)
           || JSON.stringify(state.workers || []) !== JSON.stringify(nextWorkers)
           || JSON.stringify(state.closures || {}) !== JSON.stringify(remoteClosures)
+          || JSON.stringify(state.notes || []) !== JSON.stringify(nextNotes)
           || state.isDemo;
 
         if (changed) {
-          state = { isDemo: false, entries: nextEntries, fixed: nextFixed, workers: nextWorkers, closures: remoteClosures };
+          state = { isDemo: false, entries: nextEntries, fixed: nextFixed, workers: nextWorkers, closures: remoteClosures, notes: nextNotes };
           saveLocal();
           render();
         }
       } else {
         // Cloud is empty: if we have non-demo local entries, push them once
-        if (!state.isDemo && (state.entries.length || state.fixed.length || (state.workers && state.workers.length))) {
+        if (!state.isDemo && (state.entries.length || state.fixed.length || (state.workers && state.workers.length) || (state.notes && state.notes.length))) {
           await pushAllLocalToCloud();
         }
       }
@@ -782,6 +799,8 @@
     state.fixed.forEach(f => { fixedObj[f.id] = f; });
     const workersObj = {};
     (state.workers || []).forEach(w => { workersObj[w.id] = w; });
+    const notesObj = {};
+    (state.notes || []).forEach(n => { notesObj[n.id] = n; });
     const usersPayload = {
       storeName: authConfig.storeName || 'تسالي فاهم',
       list: authConfig.users.map(u => ({
@@ -800,6 +819,7 @@
         fixed: fixedObj,
         workers: workersObj,
         closures: state.closures || {},
+        notes: notesObj,
         users: usersPayload,
         updatedAt: Date.now()
       })
@@ -1398,6 +1418,77 @@
     document.getElementById('aiDaysAnalysis').innerHTML = daysList.join('');
   }
 
+  function renderNotesPage() {
+    const notes = Array.isArray(state.notes) ? state.notes : [];
+    const badge = document.getElementById('notesCountBadge');
+    const wrap = document.getElementById('notesList');
+    if (badge) badge.textContent = `${notes.length} ملاحظة`;
+    if (!wrap) return;
+
+    if (!notes.length) {
+      wrap.innerHTML = `<div class="empty-state">لا توجد ملاحظات مسجلة بعد. أضف أول ملاحظة من الأعلى.</div>`;
+      return;
+    }
+
+    const canEdit = canCurrentUserEdit();
+    const sorted = [...notes].sort((a, b) => {
+      if (Boolean(b.pinned) !== Boolean(a.pinned)) return b.pinned ? 1 : -1;
+      return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+    });
+
+    wrap.innerHTML = sorted.map(n => {
+      const catLabel = NOTE_CATS[n.category] || NOTE_CATS.general;
+      const dateStr = n.createdAt ? new Date(n.createdAt).toLocaleDateString('ar-SA') : '';
+      return `
+        <article class="note-card ${n.pinned ? 'pinned' : ''}">
+          <div class="note-card-head">
+            <div class="note-title">${n.pinned ? '📌 ' : ''}${esc(n.title || 'ملاحظة')}</div>
+            <span class="note-cat-badge ${n.category === 'important' ? 'important' : ''}">${esc(catLabel)}</span>
+          </div>
+          ${n.body ? `<div class="note-body">${esc(n.body)}</div>` : ''}
+          <div class="note-card-foot">
+            <span class="list-meta tabular">${esc(dateStr)}</span>
+            ${canEdit ? `
+              <div style="display:flex; align-items:center; gap:5px;">
+                <button type="button" class="chip-btn no-print" data-pin-note="${esc(n.id)}" style="padding:3px 8px; font-size:0.72rem;">${n.pinned ? 'إلغاء التثبيت' : 'تثبيت'}</button>
+                <button type="button" class="chip-btn no-print" data-edit-note="${esc(n.id)}" style="padding:3px 8px; font-size:0.72rem;">تعديل</button>
+                <button type="button" class="icon-btn no-print" data-del-note="${esc(n.id)}" aria-label="حذف">✕</button>
+              </div>
+            ` : ''}
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    if (canEdit) {
+      wrap.querySelectorAll('[data-pin-note]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const item = (state.notes || []).find(x => x.id === btn.dataset.pinNote);
+          if (!item) return;
+          item.pinned = !item.pinned;
+          item.updatedAt = Date.now();
+          saveLocal();
+          queueOp('notes', item.id, 'put', item);
+          renderNotesPage();
+          toast(item.pinned ? 'تم تثبيت الملاحظة' : 'تم إلغاء التثبيت');
+        });
+      });
+      wrap.querySelectorAll('[data-edit-note]').forEach(btn => {
+        btn.addEventListener('click', () => openEditNote(btn.dataset.editNote));
+      });
+      wrap.querySelectorAll('[data-del-note]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.delNote;
+          state.notes = (state.notes || []).filter(x => x.id !== id);
+          saveLocal();
+          queueOp('notes', id, 'del');
+          renderNotesPage();
+          toast('تم حذف الملاحظة');
+        });
+      });
+    }
+  }
+
   function render() {
     document.getElementById('monthLabel').textContent = formatMonth(activeMonth);
 
@@ -1408,11 +1499,13 @@
     document.getElementById('pageDaily').classList.toggle('hidden', activePage !== 'daily');
     document.getElementById('pageWorkers').classList.toggle('hidden', activePage !== 'workers');
     document.getElementById('pageCosts').classList.toggle('hidden', activePage !== 'costs');
+    document.getElementById('pageNotes').classList.toggle('hidden', activePage !== 'notes');
     document.getElementById('pageAi').classList.toggle('hidden', activePage !== 'ai');
     document.getElementById('pageClosure').classList.toggle('hidden', activePage !== 'closure');
     document.getElementById('pageChart').classList.toggle('hidden', activePage !== 'chart');
 
     applyPermissionsUI();
+    if (activePage === 'notes') renderNotesPage();
 
     const summary = getMonthSummary(activeMonth);
     const isPos = summary.netProfit >= 0;
@@ -2316,8 +2409,91 @@
     }
   });
 
+  // Notes CRUD & Edit Modal
+  function openEditNote(id) {
+    if (!canCurrentUserEdit()) return;
+    const n = (state.notes || []).find(x => x.id === id);
+    if (!n) return;
+    editingNoteId = id;
+    document.getElementById('editNoteTitle').value = n.title || '';
+    document.getElementById('editNoteCategory').value = n.category || 'general';
+    document.getElementById('editNoteBody').value = n.body || '';
+    document.getElementById('editNotePinned').checked = Boolean(n.pinned);
+    document.getElementById('editNoteModal').classList.remove('hidden');
+  }
+
+  document.getElementById('addNoteBtn').addEventListener('click', () => {
+    if (!canCurrentUserEdit()) return;
+    const title = document.getElementById('noteTitle').value.trim();
+    const body = document.getElementById('noteBody').value.trim();
+    const category = document.getElementById('noteCategory').value;
+    const pinned = document.getElementById('notePinned').checked;
+    if (!title && !body) {
+      toast('اكتب عنواناً أو نصاً للملاحظة');
+      document.getElementById('noteTitle').focus();
+      return;
+    }
+    if (state.isDemo) {
+      state.entries = [];
+      state.fixed = [];
+      state.workers = [];
+      state.closures = {};
+      state.notes = [];
+      state.isDemo = false;
+    }
+    if (!Array.isArray(state.notes)) state.notes = [];
+    const item = {
+      id: `note_${uid()}`,
+      title: title || 'ملاحظة',
+      body,
+      category,
+      pinned,
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    };
+    state.notes.push(item);
+    saveLocal();
+    queueOp('notes', item.id, 'put', item);
+    document.getElementById('noteTitle').value = '';
+    document.getElementById('noteBody').value = '';
+    document.getElementById('notePinned').checked = false;
+    renderNotesPage();
+    toast('تم حفظ الملاحظة');
+  });
+
+  document.getElementById('editNoteCloseBtn').addEventListener('click', () => {
+    document.getElementById('editNoteModal').classList.add('hidden');
+  });
+
+  document.getElementById('editNoteSaveBtn').addEventListener('click', () => {
+    const idx = (state.notes || []).findIndex(x => x.id === editingNoteId);
+    if (idx < 0) return;
+    const title = document.getElementById('editNoteTitle').value.trim();
+    const body = document.getElementById('editNoteBody').value.trim();
+    const category = document.getElementById('editNoteCategory').value;
+    const pinned = document.getElementById('editNotePinned').checked;
+    if (!title && !body) {
+      toast('اكتب عنواناً أو نصاً للملاحظة');
+      return;
+    }
+    const updated = {
+      ...state.notes[idx],
+      title: title || 'ملاحظة',
+      body,
+      category,
+      pinned,
+      updatedAt: Date.now()
+    };
+    state.notes[idx] = updated;
+    saveLocal();
+    queueOp('notes', updated.id, 'put', updated);
+    renderNotesPage();
+    document.getElementById('editNoteModal').classList.add('hidden');
+    toast('تم تعديل الملاحظة');
+  });
+
   // Close modals on backdrop tap
-  ['editModal', 'imageModal', 'editFixedModal', 'editWorkerModal', 'profileModal', 'syncModal', 'iosInstallModal', 'confirmModal'].forEach(id => {
+  ['editModal', 'imageModal', 'editFixedModal', 'editWorkerModal', 'editNoteModal', 'profileModal', 'syncModal', 'iosInstallModal', 'confirmModal'].forEach(id => {
     document.getElementById(id).addEventListener('click', (e) => {
       if (e.target.id === id) document.getElementById(id).classList.add('hidden');
     });
@@ -2365,7 +2541,8 @@
           entries: parsed.entries,
           fixed: parsed.fixed,
           workers: Array.isArray(parsed.workers) ? parsed.workers : [],
-          closures: parsed.closures && typeof parsed.closures === 'object' ? parsed.closures : {}
+          closures: parsed.closures && typeof parsed.closures === 'object' ? parsed.closures : {},
+          notes: Array.isArray(parsed.notes) ? parsed.notes : []
         };
         saveLocal();
         render();
