@@ -2655,4 +2655,23 @@
     document.getElementById('authScreen').classList.remove('hidden');
     document.getElementById('appShell').classList.add('hidden');
   }
+
+  async function refreshApp() {
+    toast('جارٍ التحديث...');
+    try {
+      if (navigator.serviceWorker) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(r => r.update().catch(() => {})));
+      }
+      if (window.caches) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(k => caches.delete(k)));
+      }
+    } catch (e) { /* ignore */ }
+    location.reload();
+  }
+  ['refreshAppBtn', 'drawerRefreshBtn'].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) b.addEventListener('click', refreshApp);
+  });
 })();
