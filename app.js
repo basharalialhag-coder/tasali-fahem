@@ -253,6 +253,13 @@
   let pendingEntryImage = '';
   let pendingEditImage = '';
 
+  function isMonthLocked(mk) {
+    return Boolean(state.closures && state.closures[monthOf(mk)]);
+  }
+  function lockedToast(mk) {
+    toast(`شهر ${formatMonth(monthOf(mk))} مقفل تماماً — أعد فتحه من التقفيل أو الأرشيف للتعديل`);
+  }
+
   function getMonthSummary(mk) {
     const closure = state.closures && state.closures[mk];
     if (closure) {
@@ -1670,7 +1677,7 @@
             <div class="list-actions">
               ${e.image ? `<button type="button" class="entry-thumb-btn no-print" data-view-img="${esc(e.id)}" title="عرض الصورة"><img src="${esc(e.image)}" alt="صورة" /></button>` : ''}
               <span class="tabular ${isInc ? 'c-income' : 'c-expense'}" style="font-weight:800;" dir="ltr">${isInc ? '+' : '-'}${money(e.amount).replace(' ر.س', '')} ر.س</span>
-              ${canCurrentUserEdit() ? `
+              ${canCurrentUserEdit() && !isMonthLocked(e.date) ? `
                 <button type="button" class="chip-btn no-print" data-edit="${esc(e.id)}" style="padding:4px 9px;">تعديل</button>
                 <button type="button" class="icon-btn no-print" data-del="${esc(e.id)}" aria-label="حذف">✕</button>
               ` : ''}
@@ -1693,6 +1700,8 @@
       details.querySelectorAll('[data-del]').forEach(btn => {
         btn.addEventListener('click', () => {
           const id = btn.dataset.del;
+          const ent = state.entries.find(x => x.id === id);
+          if (ent && isMonthLocked(ent.date)) { lockedToast(ent.date); return; }
           state.entries = state.entries.filter(x => x.id !== id);
           saveLocal();
           queueOp('entries', id, 'del');
@@ -1715,6 +1724,7 @@
   function openEdit(id) {
     const e = state.entries.find(x => x.id === id);
     if (!e) return;
+    if (isMonthLocked(e.date)) { lockedToast(e.date); return; }
     editingId = id;
     editType = e.type;
     pendingEditImage = e.image || '';
@@ -1838,6 +1848,7 @@
     }
     const date = document.getElementById('entryDate').value || todayISO();
     const note = document.getElementById('entryNote').value.trim();
+    if (isMonthLocked(date)) { lockedToast(date); return; }
     const item = {
       id: uid(),
       date,
@@ -2189,6 +2200,8 @@
     if (!amt || amt <= 0) { toast('اكتب مبلغاً صحيحاً'); return; }
     const idx = state.entries.findIndex(x => x.id === editingId);
     if (idx >= 0) {
+      const newDate = document.getElementById('editDate').value || state.entries[idx].date;
+      if (isMonthLocked(newDate) || isMonthLocked(state.entries[idx].date)) { lockedToast(newDate); return; }
       const updated = {
         ...state.entries[idx],
         type: editType,
