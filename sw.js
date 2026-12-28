@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tasali-fahem-v10';
+const CACHE_NAME = 'tasali-fahem-v11';
 const APP_SHELL = [
   './',
   './index.html',
@@ -40,7 +40,7 @@ self.addEventListener('fetch', (event) => {
   // Network-first for HTML, CSS, JS & config so updates arrive promptly
   if (req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('.css') || url.pathname.endsWith('.js')) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then((res) => {
           const copy = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
