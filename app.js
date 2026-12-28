@@ -764,7 +764,10 @@
           else if (op.data) target.set(id, op.data);
         });
 
-        const nextEntries = Array.from(entryMap.values());
+        // Closed months are frozen: ignore any remote change to their entries
+        const lockedKeys = new Set(Object.keys(remoteClosures));
+        const nextEntries = Array.from(entryMap.values()).filter(e => !lockedKeys.has(monthOf(e.date)))
+          .concat((state.entries || []).filter(e => lockedKeys.has(monthOf(e.date))));
         const nextFixed = Array.from(fixedMap.values());
         const nextWorkers = Array.from(workerMap.values());
         const nextNotes = Array.from(noteMap.values());
