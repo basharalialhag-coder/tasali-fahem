@@ -1339,7 +1339,7 @@ tr:last-child td {
 @media (min-width: 720px) {
   .desktop-only {
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(8, minmax(0, 1fr));
   }
   .mobile-only {
     display: none !important;
@@ -1659,3 +1659,14 @@ tr:last-child td {
 
 
 
+
+.archive-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:12px}
+.archive-card{background:var(--surface);border:1.5px solid rgba(0,0,0,.08);border-radius:14px;padding:14px;cursor:pointer;display:flex;flex-direction:column;gap:6px}
+.archive-card.sel{border-color:var(--primary)}
+.archive-card h3{margin:0;font-size:1.05rem}
+.archive-card .row{display:flex;justify-content:space-between;font-size:.9rem}
+.archive-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.archive-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:10px}
+.archive-summary div{background:var(--surface);border-radius:12px;padding:10px;text-align:center}
+.toast{bottom:90px!important}
+.edit-note-modal input,#editNoteModal input,#editNoteModal textarea,#editNoteModal select{text-align:right}

@@ -100,6 +100,7 @@
       <button type="button" data-page="costs" class="nav-tab">🧾 التكاليف</button>
       <button type="button" data-page="ai" class="nav-tab">🤖 المحلل الذكي</button>
       <button type="button" data-page="closure" class="nav-tab">🔒 التقفيل</button>
+      <button type="button" data-page="archive" class="nav-tab">📦 الأرشيف</button>
       <button type="button" data-page="chart" class="nav-tab">📊 الرسم البياني</button>
       <button type="button" data-page="notes" class="nav-tab">📝 الملاحظات</button>
     </nav>
@@ -302,6 +303,15 @@
       </div>
     </div>
 
+    <div id="pageArchive" class="app-page hidden">
+      <section class="card">
+        <div class="card-head"><div><h2 class="card-title">📦 الأرشيف</h2><p class="card-sub">كل الشهور المقفلة — اضغط على شهر لعرض تفاصيله</p></div><span id="archiveCountBadge" class="badge"></span></div>
+        <div id="archiveSummary"></div>
+        <div id="archiveCards" class="archive-grid"></div>
+      </section>
+      <section id="archiveDetail" class="card hidden"></section>
+    </div>
+
     <!-- ==================== PAGE 3: MONTHLY CLOSURE & ARCHIVE ==================== -->
     <div id="pageClosure" class="app-page hidden">
       <section id="closureCurrentCard" class="card"></section>
@@ -444,6 +454,7 @@
       <button type="button" data-page="notes" class="drawer-item"><span>📝</span><span>قائمة الملاحظات</span></button>
       <button type="button" data-page="ai" class="drawer-item"><span>🤖</span><span>المحلل الذكي (AI)</span></button>
       <button type="button" data-page="closure" class="drawer-item"><span>🔒</span><span>التقفيل والأرشيف الشهري</span></button>
+      <button type="button" data-page="archive" class="drawer-item"><span>📦</span><span>الأرشيف (الشهور المقفلة)</span></button>
       <button type="button" data-page="chart" class="drawer-item"><span>📊</span><span>الرسم البياني الشهري</span></button>
     </div>
 

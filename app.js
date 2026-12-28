@@ -1133,6 +1133,58 @@
     });
   }
 
+  let archiveSel = null;
+  function renderArchivePage() {
+    const cl = state.closures || {};
+    const keys = Object.keys(cl).sort((x, y) => y.localeCompare(x));
+    document.getElementById('archiveCountBadge').textContent = `${keys.length} شهر مؤرشف`;
+    const cards = document.getElementById('archiveCards');
+    const sum = document.getElementById('archiveSummary');
+    const det = document.getElementById('archiveDetail');
+    if (!keys.length) {
+      sum.innerHTML = '';
+      cards.innerHTML = '<div class="empty-state">لا توجد شهور مؤرشفة بعد. قفّل أي شهر من صفحة التقفيل وسيظهر هنا.</div>';
+      det.classList.add('hidden');
+      return;
+    }
+    const tot = keys.reduce((t, k) => { const c = cl[k]; t.i += +c.income || 0; t.e += +c.expense || 0; t.n += +c.netProfit || 0; return t; }, { i: 0, e: 0, n: 0 });
+    sum.innerHTML = `<div class="archive-summary"><div><small>إجمالي المبيعات</small><br><b class="c-income">${money(tot.i)}</b></div><div><small>إجمالي المشتريات</small><br><b class="c-expense">${money(tot.e)}</b></div><div><small>إجمالي الصافي</small><br><b class="${tot.n >= 0 ? 'c-income' : 'c-expense'}">${money(tot.n)}</b></div></div>`;
+    cards.innerHTML = keys.map(k => {
+      const c = cl[k]; const n = +c.netProfit || 0;
+      return `<div class="archive-card ${k === archiveSel ? 'sel' : ''}" data-arch="${esc(k)}"><h3>📅 ${formatMonth(k)}</h3>
+        <div class="row"><span>المبيعات</span><b class="c-income">${money(c.income)}</b></div>
+        <div class="row"><span>المشتريات</span><b class="c-expense">${money(c.expense)}</b></div>
+        <div class="row"><span>الرواتب والثابتة</span><b class="c-fixed">${money((+c.workersTotal || 0) + (+c.fixedTotal || 0))}</b></div>
+        <div class="row"><span>الصافي</span><b class="${n >= 0 ? 'c-income' : 'c-expense'}">${money(n)}</b></div>
+        <small>أُرشف: ${c.closedAt ? new Date(c.closedAt).toLocaleDateString('ar-SA') : '-'}</small></div>`;
+    }).join('');
+    cards.querySelectorAll('[data-arch]').forEach(el => el.addEventListener('click', () => { archiveSel = el.dataset.arch; renderArchivePage(); det.scrollIntoView({ behavior: 'smooth' }); }));
+    if (!archiveSel || !cl[archiveSel]) { det.classList.add('hidden'); return; }
+    const mk = archiveSel, c = cl[mk], n = +c.netProfit || 0;
+    const ents = state.entries.filter(e => monthOf(e.date) === mk).sort((x, y) => String(x.date).localeCompare(String(y.date)));
+    const ws = Array.isArray(c.workersSnapshot) ? c.workersSnapshot : [];
+    const fx = Array.isArray(c.fixedSnapshot) ? c.fixedSnapshot : [];
+    const canEdit = canCurrentUserEdit();
+    det.classList.remove('hidden');
+    det.innerHTML = `<div class="card-head"><h2 class="card-title">تفاصيل ${formatMonth(mk)}</h2><span class="status-badge closed">مقفل</span></div>
+      <div class="archive-summary"><div><small>المبيعات</small><br><b class="c-income">${money(c.income)}</b></div><div><small>المشتريات</small><br><b class="c-expense">${money(c.expense)}</b></div><div><small>الرواتب</small><br><b>${money(c.workersTotal)}</b></div><div><small>الثابتة</small><br><b>${money(c.fixedTotal)}</b></div><div><small>الصافي</small><br><b class="${n >= 0 ? 'c-income' : 'c-expense'}">${money(n)}</b></div></div>
+      <div class="archive-actions"><button class="btn-secondary" id="archGo">فتح الشهر في اليومي</button><button class="btn-secondary" id="archJson">تنزيل ملف الأرشيف</button><button class="btn-secondary" id="archCsv">تصدير Excel</button><button class="btn-secondary" id="archPrint">طباعة</button>${canEdit ? '<button class="btn-danger" id="archReopen">إعادة فتح الشهر</button>' : ''}</div>
+      <h3>👷 العمال (${ws.length})</h3>${ws.length ? `<div class="table-wrap"><table><thead><tr><th>الاسم</th><th>المستحق</th></tr></thead><tbody>${ws.map(w => `<tr><td>${esc(w.name)}</td><td class="tabular">${money(w.due ?? w.amount ?? w.salary)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-state">لا يوجد</div>'}
+      <h3>🧾 التكاليف الثابتة (${fx.length})</h3>${fx.length ? `<div class="table-wrap"><table><thead><tr><th>البند</th><th>الشهري</th></tr></thead><tbody>${fx.map(f => `<tr><td>${esc(f.name || f.title)}</td><td class="tabular">${money(f.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-state">لا يوجد</div>'}
+      <h3>📒 الحركات (${ents.length})</h3>${ents.length ? `<div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>النوع</th><th>المبلغ</th><th>ملاحظة</th></tr></thead><tbody>${ents.map(e => `<tr><td>${esc(e.date)}</td><td>${e.type === 'income' ? 'مبيعات' : 'مشتريات'}</td><td class="tabular ${e.type === 'income' ? 'c-income' : 'c-expense'}">${money(e.amount)}</td><td>${esc(e.note || '')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-state">لا توجد حركات</div>'}`;
+    document.getElementById('archGo').onclick = () => { activeMonth = mk; activePage = 'daily'; render(); };
+    document.getElementById('archPrint').onclick = () => window.print();
+    document.getElementById('archJson').onclick = () => downloadFile(`tasali-${mk}.json`, JSON.stringify({ month: mk, closure: c, entries: ents }, null, 2), 'application/json');
+    document.getElementById('archCsv').onclick = () => {
+      const rows = [['التاريخ', 'النوع', 'المبلغ', 'ملاحظة'], ...ents.map(e => [e.date, e.type === 'income' ? 'مبيعات' : 'مشتريات', e.amount, (e.note || '').replace(/"/g, '""')])];
+      downloadFile(`tasali-${mk}.csv`, '\ufeff' + rows.map(r => r.map(v => `"${v}"`).join(',')).join('\n'), 'text/csv;charset=utf-8');
+    };
+    const ro = document.getElementById('archReopen');
+    if (ro) ro.onclick = () => confirmAction(`إعادة فتح شهر ${formatMonth(mk)} للتعديل؟`, () => {
+      delete state.closures[mk]; archiveSel = null; saveLocal(); queueOp('closures', mk, 'del'); render(); toast('تمت إعادة فتح الشهر');
+    }, 'نعم، إعادة فتح');
+  }
+
   function renderChartPage() {
     const monthSet = new Set([activeMonth, ...Object.keys(state.closures || {})]);
     state.entries.forEach(e => {
@@ -1503,9 +1555,11 @@
     document.getElementById('pageAi').classList.toggle('hidden', activePage !== 'ai');
     document.getElementById('pageClosure').classList.toggle('hidden', activePage !== 'closure');
     document.getElementById('pageChart').classList.toggle('hidden', activePage !== 'chart');
+    document.getElementById('pageArchive').classList.toggle('hidden', activePage !== 'archive');
 
     applyPermissionsUI();
     if (activePage === 'notes') renderNotesPage();
+    if (activePage === 'archive') renderArchivePage();
 
     const summary = getMonthSummary(activeMonth);
     const isPos = summary.netProfit >= 0;
@@ -2457,6 +2511,7 @@
     document.getElementById('noteTitle').value = '';
     document.getElementById('noteBody').value = '';
     document.getElementById('notePinned').checked = false;
+    document.getElementById('noteCategory').value = 'general';
     renderNotesPage();
     toast('تم حفظ الملاحظة');
   });
