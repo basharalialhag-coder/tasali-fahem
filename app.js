@@ -6,7 +6,9 @@
   const PENDING_KEY = 'tasali_fahem_pending_v1';
   const AUTH_KEY = 'tasali_fahem_auth_v1';
   const SESSION_KEY = 'tasali_fahem_session_v1';
+  const WA_PREF_KEY = 'tasali_fahem_wa_v1';
   const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  const WEEKDAYS_AR = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
   const FIXED_CATS = {
     rent: { label: 'الإيجار', order: 1 },
@@ -109,6 +111,99 @@
     return `${parts[2]} ${MONTHS[parts[1] - 1]}`;
   }
 
+  function addDaysISO(iso, deltaDays) {
+    const parts = String(iso || todayISO()).split('-').map(Number);
+    if (parts.length !== 3) return todayISO();
+    const d = new Date(parts[0], parts[1] - 1, parts[2] + deltaDays);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function weekdayOfISO(iso) {
+    const parts = String(iso || '').split('-').map(Number);
+    if (parts.length !== 3) return '';
+    const d = new Date(parts[0], parts[1] - 1, parts[2]);
+    return WEEKDAYS_AR[d.getDay()] || '';
+  }
+
+  function formatFullDateAr(iso) {
+    const parts = String(iso || '').split('-').map(Number);
+    if (parts.length !== 3) return String(iso || '');
+    const wd = weekdayOfISO(iso);
+    return `${wd}، ${parts[2]} ${MONTHS[parts[1] - 1]} ${parts[0]}`;
+  }
+
+  // Weekly closure cycle: Sunday -> Saturday (closed every Saturday)
+  function getSaturdayOfWeek(iso) {
+    const parts = String(iso || todayISO()).split('-').map(Number);
+    if (parts.length !== 3) return todayISO();
+    const d = new Date(parts[0], parts[1] - 1, parts[2]);
+    const daysToSat = 6 - d.getDay(); // Sun(0)->+6, ..., Sat(6)->0
+    return addDaysISO(iso, daysToSat);
+  }
+
+  function getSundayOfWeek(satIso) {
+    return addDaysISO(satIso, -6);
+  }
+
+  function toAsciiDigits(str) {
+    return String(str || '')
+      .replace(/[٠-٩]/g, ch => String(ch.charCodeAt(0) - 0x0660))
+      .replace(/[۰-۹]/g, ch => String(ch.charCodeAt(0) - 0x06F0));
+  }
+
+  function normalizeSaudiWhatsApp(raw) {
+    let digits = toAsciiDigits(raw).replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.startsWith('00')) digits = digits.slice(2);
+    if (digits.startsWith('05') && digits.length === 10) digits = '966' + digits.slice(1);
+    else if (digits.startsWith('5') && digits.length === 9) digits = '966' + digits;
+    return digits;
+  }
+
+  function openWhatsAppWithText(text) {
+    const savedWa = safeGet(WA_PREF_KEY);
+    const num = normalizeSaudiWhatsApp(savedWa || '');
+    const encoded = encodeURIComponent(text);
+    const url = num ? `https://wa.me/${num}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+    window.open(url, '_blank', 'noopener');
+  }
+
+  async function copyPlainText(text, okMsg = 'تم النسخ') {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(okMsg);
+      return true;
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        toast(okMsg);
+        return true;
+      } catch {
+        toast('تعذر النسخ');
+        return false;
+      }
+    }
+  }
+
+  async function shareOrCopyText(text, title) {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: title || (authConfig.storeName || 'تسالي فاهم'), text });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    await copyPlainText(text, 'تم نسخ التقرير — يمكنك لصقه وإرساله');
+  }
+
   function money(n) {
     const v = Number(n) || 0;
     const abs = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -164,6 +259,7 @@
         { id: 'demo_w1', name: 'أحمد (عامل)', salary: 1800, startDate: `${mk}-01`, active: true, updatedAt: Date.now() }
       ],
       closures: {},
+      weeklyClosures: {},
       notes: []
     };
   }
@@ -177,7 +273,7 @@
   };
 
   function makeEmpty() {
-    return { isDemo: false, entries: [], fixed: [], workers: [], closures: {}, notes: [] };
+    return { isDemo: false, entries: [], fixed: [], workers: [], closures: {}, weeklyClosures: {}, notes: [] };
   }
 
   function safeGet(key) {
@@ -222,6 +318,7 @@
     if (saved && Array.isArray(saved.entries) && Array.isArray(saved.fixed)) {
       if (!Array.isArray(saved.workers)) saved.workers = [];
       if (!saved.closures || typeof saved.closures !== 'object') saved.closures = {};
+      if (!saved.weeklyClosures || typeof saved.weeklyClosures !== 'object') saved.weeklyClosures = {};
       if (!Array.isArray(saved.notes)) saved.notes = [];
       return saved;
     }
@@ -240,6 +337,9 @@
 
   let activeMonth = monthOf(todayISO());
   let activePage = 'daily';
+  let activeWeekSat = getSaturdayOfWeek(todayISO());
+  let dqDate = todayISO();
+  let dqType = 'all';
   let entryType = 'income';
   let detailView = 'daily';
   let editingId = null;
@@ -743,6 +843,9 @@
         const remoteClosures = remote.closures && typeof remote.closures === 'object'
           ? { ...remote.closures }
           : {};
+        const remoteWeeklyClosures = remote.weeklyClosures && typeof remote.weeklyClosures === 'object'
+          ? { ...remote.weeklyClosures }
+          : {};
         const remoteNotes = remote.notes && typeof remote.notes === 'object'
           ? Object.values(remote.notes).filter(x => x && x.id)
           : [];
@@ -757,6 +860,11 @@
           if (col === 'closures') {
             if (op.op === 'del') delete remoteClosures[id];
             else if (op.data) remoteClosures[id] = op.data;
+            return;
+          }
+          if (col === 'weeklyClosures') {
+            if (op.op === 'del') delete remoteWeeklyClosures[id];
+            else if (op.data) remoteWeeklyClosures[id] = op.data;
             return;
           }
           const target = col === 'entries' ? entryMap : (col === 'workers' ? workerMap : (col === 'notes' ? noteMap : fixedMap));
@@ -776,17 +884,18 @@
           || JSON.stringify(state.fixed) !== JSON.stringify(nextFixed)
           || JSON.stringify(state.workers || []) !== JSON.stringify(nextWorkers)
           || JSON.stringify(state.closures || {}) !== JSON.stringify(remoteClosures)
+          || JSON.stringify(state.weeklyClosures || {}) !== JSON.stringify(remoteWeeklyClosures)
           || JSON.stringify(state.notes || []) !== JSON.stringify(nextNotes)
           || state.isDemo;
 
         if (changed) {
-          state = { isDemo: false, entries: nextEntries, fixed: nextFixed, workers: nextWorkers, closures: remoteClosures, notes: nextNotes };
+          state = { isDemo: false, entries: nextEntries, fixed: nextFixed, workers: nextWorkers, closures: remoteClosures, weeklyClosures: remoteWeeklyClosures, notes: nextNotes };
           saveLocal();
           render();
         }
       } else {
         // Cloud is empty: if we have non-demo local entries, push them once
-        if (!state.isDemo && (state.entries.length || state.fixed.length || (state.workers && state.workers.length) || (state.notes && state.notes.length))) {
+        if (!state.isDemo && (state.entries.length || state.fixed.length || (state.workers && state.workers.length) || (state.notes && state.notes.length) || Object.keys(state.weeklyClosures || {}).length)) {
           await pushAllLocalToCloud();
         }
       }
@@ -829,6 +938,7 @@
         fixed: fixedObj,
         workers: workersObj,
         closures: state.closures || {},
+        weeklyClosures: state.weeklyClosures || {},
         notes: notesObj,
         users: usersPayload,
         updatedAt: Date.now()
@@ -1141,6 +1251,593 @@
         render();
       });
     });
+  }
+
+  // ==================== WEEKLY CLOSURE (EVERY SATURDAY: SUN -> SAT) ====================
+  function getWeekStats(satISO) {
+    const weekStart = getSundayOfWeek(satISO);
+    const weekEnd = satISO;
+    const saved = state.weeklyClosures && state.weeklyClosures[satISO];
+
+    const liveDays = [];
+    let liveIncome = 0;
+    let liveExpense = 0;
+    let liveCount = 0;
+    for (let i = 0; i < 7; i++) {
+      const d = addDaysISO(weekStart, i);
+      const dayEntries = (state.entries || []).filter(e => e.date === d);
+      const inc = round2(dayEntries.filter(e => e.type === 'income').reduce((s, e) => s + (Number(e.amount) || 0), 0));
+      const exp = round2(dayEntries.filter(e => e.type === 'expense').reduce((s, e) => s + (Number(e.amount) || 0), 0));
+      liveIncome = round2(liveIncome + inc);
+      liveExpense = round2(liveExpense + exp);
+      liveCount += dayEntries.length;
+      liveDays.push({
+        date: d,
+        weekday: weekdayOfISO(d),
+        income: inc,
+        expense: exp,
+        net: round2(inc - exp),
+        count: dayEntries.length
+      });
+    }
+
+    if (saved) {
+      return {
+        isClosed: true,
+        satISO,
+        weekStart: saved.weekStart || weekStart,
+        weekEnd: saved.weekEnd || weekEnd,
+        income: Number(saved.income) || 0,
+        expense: Number(saved.expense) || 0,
+        net: Number(saved.net) || round2((Number(saved.income) || 0) - (Number(saved.expense) || 0)),
+        entriesCount: Number(saved.entriesCount) || 0,
+        note: String(saved.note || ''),
+        closedAt: saved.closedAt || null,
+        closedBy: String(saved.closedBy || ''),
+        days: Array.isArray(saved.daysSnapshot) && saved.daysSnapshot.length ? saved.daysSnapshot : liveDays
+      };
+    }
+
+    return {
+      isClosed: false,
+      satISO,
+      weekStart,
+      weekEnd,
+      income: liveIncome,
+      expense: liveExpense,
+      net: round2(liveIncome - liveExpense),
+      entriesCount: liveCount,
+      note: '',
+      closedAt: null,
+      closedBy: '',
+      days: liveDays
+    };
+  }
+
+  function buildWeeklyReportText(satISO) {
+    const w = getWeekStats(satISO);
+    const store = authConfig.storeName || 'تسالي فاهم';
+    const lines = [
+      `📆 *${store}* — الإغلاق الأسبوعي (السبت ${formatDay(w.weekEnd)})`,
+      `الفترة: من الأحد ${formatDay(w.weekStart)} إلى السبت ${formatDay(w.weekEnd)}`,
+      `الحالة: ${w.isClosed ? '✅ مغلق' : '⏳ مفتوح'}`,
+      `━━━━━━━━━━━━━━`,
+      `💚 إجمالي المبيعات: ${money(w.income)}`,
+      `🔴 إجمالي المشتريات: ${money(w.expense)}`,
+      `💰 صافي الأسبوع: ${money(w.net)}`,
+      `🧾 عدد الحركات: ${w.entriesCount}`
+    ];
+    if (w.note) lines.push(`📝 ملاحظة: ${w.note}`);
+    const activeDays = w.days.filter(d => d.income > 0 || d.expense > 0);
+    if (activeDays.length) {
+      lines.push('', 'تفصيل الأيام:');
+      activeDays.forEach(d => {
+        lines.push(`• ${d.weekday} (${formatDay(d.date)}): مبيعات ${money(d.income)} | مشتريات ${money(d.expense)} | الصافي ${money(d.net)}`);
+      });
+    }
+    return lines.join('\n');
+  }
+
+  function renderWeeklyPage() {
+    const currentCard = document.getElementById('weeklyCurrentCard');
+    const histEl = document.getElementById('weeklyHistoryList');
+    const totalsEl = document.getElementById('weeklyTotalsSummary');
+    const badgeEl = document.getElementById('weeklyCountBadge');
+    if (!currentCard || !histEl) return;
+
+    const w = getWeekStats(activeWeekSat);
+    const canEdit = canCurrentUserEdit();
+    const today = todayISO();
+    const thisWeekSat = getSaturdayOfWeek(today);
+    const isTodaySat = new Date().getDay() === 6 && activeWeekSat === today;
+    const closedDateStr = w.closedAt ? new Date(w.closedAt).toLocaleDateString('ar-SA') : '';
+
+    currentCard.innerHTML = `
+      <div class="card-head" style="flex-wrap:wrap; gap:8px;">
+        <div>
+          <h2 class="card-title">📆 الإغلاق الأسبوعي — سبت ${formatDay(w.weekEnd)}</h2>
+          <div class="helper-note">${w.isClosed
+            ? `تم الإغلاق بتاريخ ${closedDateStr}${w.closedBy ? ` بواسطة ${esc(w.closedBy)}` : ''}`
+            : (isTodaySat ? 'اليوم هو السبت — راجع أرقام الأسبوع ثم اضغط إغلاق الأسبوع' : 'يجمع مبيعات ومشتريات الأسبوع تلقائياً من الأحد إلى السبت')}</div>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          ${isTodaySat && !w.isClosed ? '<span class="status-badge open">اليوم السبت</span>' : ''}
+          <span class="status-badge ${w.isClosed ? 'closed' : 'open'}">${w.isClosed ? 'مغلق' : 'مفتوح'}</span>
+        </div>
+      </div>
+
+      <div class="weekly-nav-bar no-print">
+        <button id="prevWeekBtn" type="button" class="chip-btn">◀ الأسبوع السابق</button>
+        <div class="weekly-range-label tabular">الأحد ${formatDay(w.weekStart)} ← السبت ${formatDay(w.weekEnd)} (${w.weekEnd.slice(0, 4)})</div>
+        <div style="display:flex; gap:6px;">
+          ${activeWeekSat !== thisWeekSat ? '<button id="thisWeekBtn" type="button" class="chip-btn">هذا الأسبوع</button>' : ''}
+          <button id="nextWeekBtn" type="button" class="chip-btn">الأسبوع التالي ▶</button>
+        </div>
+      </div>
+
+      <div class="closure-grid">
+        <div class="closure-stat">
+          <span class="stat-label">مبيعات الأسبوع</span>
+          <span class="stat-value tabular c-income">${money(w.income)}</span>
+        </div>
+        <div class="closure-stat">
+          <span class="stat-label">مشتريات الأسبوع</span>
+          <span class="stat-value tabular c-expense">${money(w.expense)}</span>
+        </div>
+        <div class="closure-stat">
+          <span class="stat-label">صافي الأسبوع</span>
+          <span class="stat-value tabular ${w.net >= 0 ? 'c-income' : 'c-expense'}">${money(w.net)}</span>
+        </div>
+        <div class="closure-stat">
+          <span class="stat-label">عدد الحركات</span>
+          <span class="stat-value tabular c-fixed">${w.entriesCount}</span>
+        </div>
+      </div>
+
+      <div class="table-wrap" style="margin-top:12px;">
+        <table>
+          <thead>
+            <tr>
+              <th>اليوم</th>
+              <th>المبيعات</th>
+              <th>المشتريات</th>
+              <th>الصافي</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${w.days.map(d => `
+              <tr class="month-row-btn" data-weekly-day="${esc(d.date)}" title="اضغط لعرض تفاصيل هذا اليوم وإرسالها">
+                <td style="font-weight:700;">${esc(d.weekday)} <span class="list-meta tabular">(${formatDay(d.date)})</span></td>
+                <td class="tabular c-income" style="font-weight:700;">${money(d.income)}</td>
+                <td class="tabular c-expense" style="font-weight:700;">${money(d.expense)}</td>
+                <td class="tabular ${d.net >= 0 ? 'c-income' : 'c-expense'}" style="font-weight:800;">${money(d.net)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div class="helper-note" style="margin-top:6px;">اضغط على أي يوم في الجدول لعرض تفاصيله وإرسالها فوراً.</div>
+
+      ${!w.isClosed && canEdit ? `
+        <div class="field no-print" style="margin-top:12px;">
+          <label for="weeklyNoteInput">ملاحظة الإغلاق الأسبوعي (اختياري)</label>
+          <input id="weeklyNoteInput" type="text" maxlength="120" class="input" placeholder="مثلاً: تم جرد الكاش وتسليم المبلغ..." />
+        </div>
+      ` : ''}
+
+      ${w.isClosed && w.note ? `
+        <div class="weekly-card-note" style="margin-top:10px;">📝 <strong>ملاحظة الإغلاق:</strong> ${esc(w.note)}</div>
+      ` : ''}
+
+      <div class="archive-actions no-print" style="margin-top:12px;">
+        ${!w.isClosed && canEdit ? `
+          <button id="closeWeekBtn" type="button" class="btn-primary" style="flex:1; min-width:190px;">🔒 إغلاق أسبوع السبت (${formatDay(w.weekEnd)})</button>
+        ` : ''}
+        ${w.isClosed && canEdit ? `
+          <button id="reopenWeekBtn" type="button" class="btn-danger">🔓 إعادة فتح الأسبوع</button>
+        ` : ''}
+        <button id="weeklyWaBtn" type="button" class="btn-secondary">📲 إرسال واتساب</button>
+        <button id="weeklyCopyBtn" type="button" class="btn-secondary">📋 نسخ الملخص</button>
+      </div>
+    `;
+
+    document.getElementById('prevWeekBtn')?.addEventListener('click', () => {
+      activeWeekSat = addDaysISO(activeWeekSat, -7);
+      renderWeeklyPage();
+    });
+    document.getElementById('nextWeekBtn')?.addEventListener('click', () => {
+      activeWeekSat = addDaysISO(activeWeekSat, 7);
+      renderWeeklyPage();
+    });
+    document.getElementById('thisWeekBtn')?.addEventListener('click', () => {
+      activeWeekSat = getSaturdayOfWeek(todayISO());
+      renderWeeklyPage();
+    });
+    currentCard.querySelectorAll('[data-weekly-day]').forEach(row => {
+      row.addEventListener('click', () => openDayQueryModal(row.dataset.weeklyDay, 'all'));
+    });
+
+    document.getElementById('weeklyWaBtn')?.addEventListener('click', () => {
+      openWhatsAppWithText(buildWeeklyReportText(activeWeekSat));
+    });
+    document.getElementById('weeklyCopyBtn')?.addEventListener('click', () => {
+      copyPlainText(buildWeeklyReportText(activeWeekSat), 'تم نسخ ملخص الإغلاق الأسبوعي');
+    });
+
+    document.getElementById('closeWeekBtn')?.addEventListener('click', () => {
+      const noteVal = (document.getElementById('weeklyNoteInput')?.value || '').trim();
+      confirmAction(`هل تريد تنفيذ الإغلاق الأسبوعي ليوم السبت ${formatDay(w.weekEnd)}؟ سيتم حفظ ملخص الأسبوع في القائمة.`, () => {
+        const curUser = getCurrentUser();
+        const obj = {
+          id: activeWeekSat,
+          weekStart: w.weekStart,
+          weekEnd: w.weekEnd,
+          income: w.income,
+          expense: w.expense,
+          net: w.net,
+          entriesCount: w.entriesCount,
+          note: noteVal,
+          daysSnapshot: w.days,
+          closedAt: Date.now(),
+          closedBy: curUser ? curUser.username : 'bashar'
+        };
+        if (!state.weeklyClosures || typeof state.weeklyClosures !== 'object') state.weeklyClosures = {};
+        state.weeklyClosures[activeWeekSat] = obj;
+        if (state.isDemo) state.isDemo = false;
+        saveLocal();
+        queueOp('weeklyClosures', activeWeekSat, 'put', obj);
+        render();
+        toast(`تم الإغلاق الأسبوعي لسبت ${formatDay(activeWeekSat)}`);
+      }, 'نعم، إغلاق الأسبوع');
+    });
+
+    document.getElementById('reopenWeekBtn')?.addEventListener('click', () => {
+      confirmAction(`هل تريد إعادة فتح إغلاق أسبوع السبت ${formatDay(activeWeekSat)}؟`, () => {
+        if (state.weeklyClosures) delete state.weeklyClosures[activeWeekSat];
+        saveLocal();
+        queueOp('weeklyClosures', activeWeekSat, 'del');
+        render();
+        toast('تمت إعادة فتح الأسبوع');
+      }, 'نعم، إعادة فتح');
+    });
+
+    // History list of all closed Saturday weeks
+    const map = state.weeklyClosures && typeof state.weeklyClosures === 'object' ? state.weeklyClosures : {};
+    const keys = Object.keys(map).sort((a, b) => b.localeCompare(a));
+    if (badgeEl) badgeEl.textContent = `${keys.length} أسبوع`;
+
+    if (!keys.length) {
+      if (totalsEl) totalsEl.innerHTML = '';
+      histEl.innerHTML = '<div class="empty-state">لا توجد إغلاقات أسبوعية محفوظة بعد. كل يوم سبت اضغط على زر «إغلاق أسبوع السبت» بالأعلى لحفظه هنا.</div>';
+      return;
+    }
+
+    const tot = keys.reduce((acc, k) => {
+      const c = map[k];
+      acc.i = round2(acc.i + (Number(c.income) || 0));
+      acc.e = round2(acc.e + (Number(c.expense) || 0));
+      acc.n = round2(acc.n + (Number(c.net) || 0));
+      return acc;
+    }, { i: 0, e: 0, n: 0 });
+
+    if (totalsEl) {
+      totalsEl.innerHTML = `
+        <div class="archive-summary">
+          <div><small>إجمالي مبيعات الأسابيع</small><br><b class="c-income tabular">${money(tot.i)}</b></div>
+          <div><small>إجمالي مشتريات الأسابيع</small><br><b class="c-expense tabular">${money(tot.e)}</b></div>
+          <div><small>إجمالي الصافي</small><br><b class="${tot.n >= 0 ? 'c-income' : 'c-expense'} tabular">${money(tot.n)}</b></div>
+        </div>
+      `;
+    }
+
+    histEl.innerHTML = `
+      <div class="weekly-history-grid">
+        ${keys.map(k => {
+          const c = map[k];
+          const net = Number(c.net) || 0;
+          const closedOn = c.closedAt ? new Date(c.closedAt).toLocaleDateString('ar-SA') : '-';
+          return `
+            <div class="weekly-card ${k === activeWeekSat ? 'active-week' : ''}">
+              <div class="weekly-card-head">
+                <strong>📆 سبت ${formatDay(c.weekEnd || k)}</strong>
+                <span class="status-badge closed">مغلق</span>
+              </div>
+              <div class="list-meta tabular">الأحد ${formatDay(c.weekStart || getSundayOfWeek(k))} ← السبت ${formatDay(c.weekEnd || k)} (${String(k).slice(0, 4)})</div>
+              <div class="weekly-card-row"><span>المبيعات</span><b class="c-income tabular">${money(c.income)}</b></div>
+              <div class="weekly-card-row"><span>المشتريات</span><b class="c-expense tabular">${money(c.expense)}</b></div>
+              <div class="weekly-card-row"><span>الصافي</span><b class="${net >= 0 ? 'c-income' : 'c-expense'} tabular">${money(net)}</b></div>
+              <div class="list-meta">الحركات: ${c.entriesCount || 0} • أُغلق: ${closedOn}</div>
+              ${c.note ? `<div class="weekly-card-note">📝 ${esc(c.note)}</div>` : ''}
+              <div class="weekly-card-actions no-print">
+                <button type="button" class="chip-btn" data-wk-view="${esc(k)}">عرض الأيام</button>
+                <button type="button" class="chip-btn" data-wk-wa="${esc(k)}">📲 واتساب</button>
+                <button type="button" class="chip-btn" data-wk-copy="${esc(k)}">📋 نسخ</button>
+                ${canEdit ? `<button type="button" class="icon-btn" data-wk-del="${esc(k)}" title="إعادة فتح الأسبوع">✕</button>` : ''}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    histEl.querySelectorAll('[data-wk-view]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeWeekSat = btn.dataset.wkView;
+        renderWeeklyPage();
+        currentCard.scrollIntoView({ behavior: 'smooth' });
+      });
+    });
+    histEl.querySelectorAll('[data-wk-wa]').forEach(btn => {
+      btn.addEventListener('click', () => openWhatsAppWithText(buildWeeklyReportText(btn.dataset.wkWa)));
+    });
+    histEl.querySelectorAll('[data-wk-copy]').forEach(btn => {
+      btn.addEventListener('click', () => copyPlainText(buildWeeklyReportText(btn.dataset.wkCopy), 'تم نسخ ملخص الأسبوع'));
+    });
+    histEl.querySelectorAll('[data-wk-del]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const satKey = btn.dataset.wkDel;
+        confirmAction(`إعادة فتح إغلاق أسبوع السبت ${formatDay(satKey)}؟`, () => {
+          if (state.weeklyClosures) delete state.weeklyClosures[satKey];
+          saveLocal();
+          queueOp('weeklyClosures', satKey, 'del');
+          render();
+          toast('تمت إعادة فتح الأسبوع');
+        }, 'نعم، إعادة فتح');
+      });
+    });
+  }
+
+  // ==================== QUICK DAY QUERY & INSTANT SEND ====================
+  function parseArabicDayQuery(raw) {
+    const text = toAsciiDigits(String(raw || '').trim());
+    if (!text) return { date: dqDate, type: dqType, parsedAny: false };
+
+    const hasIncome = /(مبيعات|بيع|دخل|ايراد|إيراد|المبيعات|الدخل)/.test(text);
+    const hasExpense = /(مشتريات|شراء|خرج|صرف|مصروف|مصاريف|المشتريات|الخرج)/.test(text);
+    let nextType = dqType;
+    if (hasIncome && hasExpense) nextType = 'all';
+    else if (hasIncome) nextType = 'income';
+    else if (hasExpense) nextType = 'expense';
+    else if (/(الكل|ملخص|تقرير|حساب)/.test(text)) nextType = 'all';
+
+    let nextDate = null;
+    const today = todayISO();
+    const curYear = Number(activeMonth.slice(0, 4)) || new Date().getFullYear();
+    const pad2 = n => String(n).padStart(2, '0');
+
+    // Relative Arabic dates
+    if (/(قبل\s*(امس|أمس)|اول\s*(امس|أمس)|أول\s*(امس|أمس))/.test(text)) {
+      nextDate = addDaysISO(today, -2);
+    } else if (/(امس|أمس|البارح|البارحة|البارحه)/.test(text)) {
+      nextDate = addDaysISO(today, -1);
+    } else if (/(اليوم|النهارده)/.test(text)) {
+      nextDate = today;
+    }
+
+    // YYYY-MM-DD or YYYY/MM/DD
+    if (!nextDate) {
+      const mIso = text.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      if (mIso) {
+        const y = Number(mIso[1]), m = Number(mIso[2]), d = Number(mIso[3]);
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) nextDate = `${y}-${pad2(m)}-${pad2(d)}`;
+      }
+    }
+
+    // DD/MM/YYYY or DD-MM-YYYY
+    if (!nextDate) {
+      const mDmy = text.match(/(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+      if (mDmy) {
+        const d = Number(mDmy[1]), m = Number(mDmy[2]), y = Number(mDmy[3]);
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) nextDate = `${y}-${pad2(m)}-${pad2(d)}`;
+      }
+    }
+
+    // DD/MM or DD-MM
+    if (!nextDate) {
+      const mDm = text.match(/(\d{1,2})[-/](\d{1,2})/);
+      if (mDm) {
+        const d = Number(mDm[1]), m = Number(mDm[2]);
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) nextDate = `${curYear}-${pad2(m)}-${pad2(d)}`;
+      }
+    }
+
+    // Arabic month name + day number (e.g. "15 ديسمبر" or "ديسمبر 15")
+    if (!nextDate) {
+      const monthPatterns = [
+        { m: 1, re: /يناير/ }, { m: 2, re: /فبراير/ }, { m: 3, re: /مارس/ },
+        { m: 4, re: /[أا]بريل/ }, { m: 5, re: /مايو/ }, { m: 6, re: /يونيو/ },
+        { m: 7, re: /يوليو/ }, { m: 8, re: /[أا]غسطس/ }, { m: 9, re: /سبتمبر/ },
+        { m: 10, re: /[أا]كتوبر/ }, { m: 11, re: /نوفمبر/ }, { m: 12, re: /ديسمبر/ }
+      ];
+      for (const mp of monthPatterns) {
+        if (mp.re.test(text)) {
+          const dayMatch = text.match(/\b(\d{1,2})\b/);
+          const yearMatch = text.match(/\b(20\d{2})\b/);
+          if (dayMatch) {
+            const d = Number(dayMatch[1]);
+            const y = yearMatch ? Number(yearMatch[1]) : curYear;
+            if (d >= 1 && d <= 31) {
+              nextDate = `${y}-${pad2(mp.m)}-${pad2(d)}`;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    // Bare day number in current active month (e.g. "مبيعات 15" or "يوم 5")
+    if (!nextDate) {
+      const bareDay = text.match(/(?:يوم|تاريخ|\s|^)(\d{1,2})(?:\s|$)/);
+      if (bareDay) {
+        const d = Number(bareDay[1]);
+        if (d >= 1 && d <= 31) nextDate = `${activeMonth}-${pad2(d)}`;
+      }
+    }
+
+    return {
+      date: nextDate || dqDate,
+      type: nextType,
+      parsedAny: Boolean(nextDate || hasIncome || hasExpense || /(الكل|ملخص|تقرير|حساب)/.test(text))
+    };
+  }
+
+  function buildDayQueryReportText(dateISO, typeFilter) {
+    const store = authConfig.storeName || 'تسالي فاهم';
+    const dayAll = (state.entries || []).filter(e => e.date === dateISO);
+    const incEntries = dayAll.filter(e => e.type === 'income');
+    const expEntries = dayAll.filter(e => e.type === 'expense');
+    const incTotal = round2(incEntries.reduce((s, e) => s + (Number(e.amount) || 0), 0));
+    const expTotal = round2(expEntries.reduce((s, e) => s + (Number(e.amount) || 0), 0));
+    const netTotal = round2(incTotal - expTotal);
+
+    const titleMap = {
+      income: 'مبيعات يوم',
+      expense: 'مشتريات يوم',
+      all: 'ملخص يوم'
+    };
+
+    const lines = [
+      `📊 *${store}* — ${titleMap[typeFilter] || 'ملخص يوم'} ${formatFullDateAr(dateISO)}`,
+      `التاريخ: ${dateISO}`,
+      `━━━━━━━━━━━━━━`
+    ];
+
+    if (typeFilter === 'income') {
+      lines.push(`💚 إجمالي المبيعات: ${money(incTotal)} (${incEntries.length} حركة)`);
+      if (incEntries.length) {
+        lines.push('', 'التفاصيل:');
+        incEntries.forEach((e, i) => {
+          lines.push(`${i + 1}. +${money(e.amount)} — ${e.note || 'مبيعات'}`);
+        });
+      } else {
+        lines.push('لا توجد مبيعات مسجلة في هذا التاريخ.');
+      }
+    } else if (typeFilter === 'expense') {
+      lines.push(`🔴 إجمالي المشتريات: ${money(expTotal)} (${expEntries.length} حركة)`);
+      if (expEntries.length) {
+        lines.push('', 'التفاصيل:');
+        expEntries.forEach((e, i) => {
+          lines.push(`${i + 1}. -${money(e.amount)} — ${e.note || 'مشتريات'}`);
+        });
+      } else {
+        lines.push('لا توجد مشتريات مسجلة في هذا التاريخ.');
+      }
+    } else {
+      lines.push(`💚 المبيعات: ${money(incTotal)} (${incEntries.length})`);
+      lines.push(`🔴 المشتريات: ${money(expTotal)} (${expEntries.length})`);
+      lines.push(`💰 الصافي: ${money(netTotal)}`);
+      if (dayAll.length) {
+        lines.push('', 'التفاصيل:');
+        dayAll.forEach((e, i) => {
+          const sign = e.type === 'income' ? '+' : '-';
+          const kind = e.type === 'income' ? 'مبيعات' : 'مشتريات';
+          lines.push(`${i + 1}. ${sign}${money(e.amount)} (${kind}) — ${e.note || kind}`);
+        });
+      } else {
+        lines.push('لا توجد حركات مسجلة في هذا التاريخ.');
+      }
+    }
+    return lines.join('\n');
+  }
+
+  function renderDayQueryResult() {
+    const resEl = document.getElementById('dayQueryResult');
+    const dateInput = document.getElementById('dayQueryDate');
+    if (!resEl) return;
+    if (dateInput && dateInput.value !== dqDate) dateInput.value = dqDate;
+
+    document.querySelectorAll('.dq-type-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.dqType === dqType);
+    });
+
+    const dayAll = (state.entries || []).filter(e => e.date === dqDate);
+    const incEntries = dayAll.filter(e => e.type === 'income');
+    const expEntries = dayAll.filter(e => e.type === 'expense');
+    const incTotal = round2(incEntries.reduce((s, e) => s + (Number(e.amount) || 0), 0));
+    const expTotal = round2(expEntries.reduce((s, e) => s + (Number(e.amount) || 0), 0));
+    const netTotal = round2(incTotal - expTotal);
+
+    const shown = dqType === 'income' ? incEntries : (dqType === 'expense' ? expEntries : dayAll);
+    const locked = isMonthLocked(dqDate);
+
+    let kpisHtml = '';
+    if (dqType === 'income') {
+      kpisHtml = `
+        <div class="dq-kpi"><span class="dq-kpi-label">إجمالي المبيعات</span><span class="dq-kpi-val tabular c-income">${money(incTotal)}</span></div>
+        <div class="dq-kpi"><span class="dq-kpi-label">عدد حركات المبيعات</span><span class="dq-kpi-val tabular">${incEntries.length}</span></div>
+      `;
+    } else if (dqType === 'expense') {
+      kpisHtml = `
+        <div class="dq-kpi"><span class="dq-kpi-label">إجمالي المشتريات</span><span class="dq-kpi-val tabular c-expense">${money(expTotal)}</span></div>
+        <div class="dq-kpi"><span class="dq-kpi-label">عدد حركات المشتريات</span><span class="dq-kpi-val tabular">${expEntries.length}</span></div>
+      `;
+    } else {
+      kpisHtml = `
+        <div class="dq-kpi"><span class="dq-kpi-label">المبيعات</span><span class="dq-kpi-val tabular c-income">${money(incTotal)}</span></div>
+        <div class="dq-kpi"><span class="dq-kpi-label">المشتريات</span><span class="dq-kpi-val tabular c-expense">${money(expTotal)}</span></div>
+        <div class="dq-kpi"><span class="dq-kpi-label">صافي اليوم</span><span class="dq-kpi-val tabular ${netTotal >= 0 ? 'c-income' : 'c-expense'}">${money(netTotal)}</span></div>
+      `;
+    }
+
+    let listHtml = '';
+    if (shown.length) {
+      listHtml = `<div class="dq-list">${shown.map(e => {
+        const isInc = e.type === 'income';
+        return `
+          <div class="dq-row">
+            <div style="min-width:0;">
+              <div style="font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(e.note || (isInc ? 'مبيعات' : 'مشتريات'))}</div>
+              <div class="list-meta">${isInc ? 'مبيعات (دخل)' : 'مشتريات (خرج)'}</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+              ${e.image ? `<button type="button" class="entry-thumb-btn" data-dq-img="${esc(e.id)}" title="عرض الصورة"><img src="${esc(e.image)}" alt="صورة" /></button>` : ''}
+              <strong class="tabular ${isInc ? 'c-income' : 'c-expense'}" dir="ltr">${isInc ? '+' : '-'}${money(e.amount).replace(' ر.س', '')} ر.س</strong>
+            </div>
+          </div>
+        `;
+      }).join('')}</div>`;
+    } else {
+      const otherHint = dqType === 'income' && expEntries.length
+        ? `<button type="button" class="chip-btn" data-dq-switch="expense" style="margin-top:6px;">توجد ${expEntries.length} حركة مشتريات في هذا اليوم — اعرضها</button>`
+        : (dqType === 'expense' && incEntries.length
+          ? `<button type="button" class="chip-btn" data-dq-switch="income" style="margin-top:6px;">توجد ${incEntries.length} حركة مبيعات في هذا اليوم — اعرضها</button>`
+          : '');
+      const emptyLabel = dqType === 'income' ? 'لا توجد مبيعات مسجلة في هذا التاريخ.' : (dqType === 'expense' ? 'لا توجد مشتريات مسجلة في هذا التاريخ.' : 'لا توجد حركات مسجلة في هذا التاريخ.');
+      listHtml = `<div class="empty-state" style="padding:12px;">${emptyLabel}${otherHint ? `<br>${otherHint}` : ''}</div>`;
+    }
+
+    resEl.innerHTML = `
+      <div class="dq-head">
+        <div class="dq-date-title">📅 ${formatFullDateAr(dqDate)}</div>
+        ${locked ? '<span class="status-badge closed">🔒 شهر مقفل</span>' : ''}
+      </div>
+      <div class="dq-kpis">${kpisHtml}</div>
+      ${listHtml}
+    `;
+
+    resEl.querySelectorAll('[data-dq-img]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const item = state.entries.find(x => x.id === btn.dataset.dqImg);
+        if (item && item.image) openImageModal(item.image, item.note || formatDay(item.date));
+      });
+    });
+    resEl.querySelectorAll('[data-dq-switch]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        dqType = btn.dataset.dqSwitch;
+        renderDayQueryResult();
+      });
+    });
+  }
+
+  function openDayQueryModal(initialDate, initialType) {
+    dqDate = initialDate || todayISO();
+    dqType = initialType || 'all';
+    const textEl = document.getElementById('dayQueryText');
+    if (textEl) textEl.value = '';
+    const waEl = document.getElementById('dayQueryWaInput');
+    if (waEl) waEl.value = String(safeGet(WA_PREF_KEY) || '');
+    renderDayQueryResult();
+    document.getElementById('dayQueryModal').classList.remove('hidden');
   }
 
   let archiveSel = null;
@@ -1563,6 +2260,7 @@
     document.getElementById('pageCosts').classList.toggle('hidden', activePage !== 'costs');
     document.getElementById('pageNotes').classList.toggle('hidden', activePage !== 'notes');
     document.getElementById('pageAi').classList.toggle('hidden', activePage !== 'ai');
+    document.getElementById('pageWeekly').classList.toggle('hidden', activePage !== 'weekly');
     document.getElementById('pageClosure').classList.toggle('hidden', activePage !== 'closure');
     document.getElementById('pageChart').classList.toggle('hidden', activePage !== 'chart');
     document.getElementById('pageArchive').classList.toggle('hidden', activePage !== 'archive');
@@ -1570,6 +2268,16 @@
     applyPermissionsUI();
     if (activePage === 'notes') renderNotesPage();
     if (activePage === 'archive') renderArchivePage();
+    if (activePage === 'weekly') renderWeeklyPage();
+
+    // Show Saturday weekly-closure reminder strip only on Saturdays if today's Saturday week is not yet closed
+    const satStrip = document.getElementById('saturdayReminderStrip');
+    if (satStrip) {
+      const today = todayISO();
+      const isSat = new Date().getDay() === 6;
+      const alreadyClosedToday = Boolean(state.weeklyClosures && state.weeklyClosures[today]);
+      satStrip.classList.toggle('hidden', !(isSat && !alreadyClosedToday && activePage !== 'weekly'));
+    }
 
     const summary = getMonthSummary(activeMonth);
     const isPos = summary.netProfit >= 0;
@@ -2613,6 +3321,7 @@
           fixed: parsed.fixed,
           workers: Array.isArray(parsed.workers) ? parsed.workers : [],
           closures: parsed.closures && typeof parsed.closures === 'object' ? parsed.closures : {},
+          weeklyClosures: parsed.weeklyClosures && typeof parsed.weeklyClosures === 'object' ? parsed.weeklyClosures : {},
           notes: Array.isArray(parsed.notes) ? parsed.notes : []
         };
         saveLocal();
@@ -2627,6 +3336,92 @@
     };
     r.readAsText(file);
     ev.target.value = '';
+  });
+
+  // Quick Day Query & Send bindings
+  ['openDayQueryBtn', 'dailyDayQueryBtn', 'aiDayQueryBtn'].forEach(id => {
+    document.getElementById(id)?.addEventListener('click', () => openDayQueryModal());
+  });
+  document.getElementById('drawerDayQueryBtn')?.addEventListener('click', () => {
+    closeDrawer();
+    openDayQueryModal();
+  });
+  document.getElementById('goWeeklyBtn')?.addEventListener('click', () => {
+    activeWeekSat = getSaturdayOfWeek(todayISO());
+    activePage = 'weekly';
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  const dqModal = document.getElementById('dayQueryModal');
+  document.getElementById('dayQueryCloseBtn')?.addEventListener('click', () => dqModal?.classList.add('hidden'));
+  dqModal?.addEventListener('click', (ev) => {
+    if (ev.target === dqModal) dqModal.classList.add('hidden');
+  });
+
+  function runDayQueryText() {
+    const input = document.getElementById('dayQueryText');
+    if (!input) return;
+    const raw = input.value.trim();
+    if (!raw) {
+      renderDayQueryResult();
+      return;
+    }
+    const parsed = parseArabicDayQuery(raw);
+    dqDate = parsed.date;
+    dqType = parsed.type;
+    renderDayQueryResult();
+    if (!parsed.parsedAny) {
+      toast('اختر التاريخ أو اكتب مثل: مبيعات امس أو مشتريات 15/12');
+    }
+  }
+
+  document.getElementById('dayQueryAskBtn')?.addEventListener('click', runDayQueryText);
+  document.getElementById('dayQueryText')?.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      runDayQueryText();
+    }
+  });
+
+  document.getElementById('dayQueryDate')?.addEventListener('change', (ev) => {
+    if (ev.target.value) {
+      dqDate = ev.target.value;
+      renderDayQueryResult();
+    }
+  });
+
+  document.querySelectorAll('.dq-quick-date').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const offset = Number(btn.dataset.offset) || 0;
+      dqDate = addDaysISO(todayISO(), offset);
+      renderDayQueryResult();
+    });
+  });
+
+  document.querySelectorAll('.dq-type-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      dqType = btn.dataset.dqType || 'all';
+      renderDayQueryResult();
+    });
+  });
+
+  document.getElementById('dayQueryWaInput')?.addEventListener('input', (ev) => {
+    safeSet(WA_PREF_KEY, String(ev.target.value || '').trim());
+  });
+
+  document.getElementById('dayQueryWaBtn')?.addEventListener('click', () => {
+    const waVal = (document.getElementById('dayQueryWaInput')?.value || '').trim();
+    safeSet(WA_PREF_KEY, waVal);
+    openWhatsAppWithText(buildDayQueryReportText(dqDate, dqType));
+  });
+
+  document.getElementById('dayQueryShareBtn')?.addEventListener('click', () => {
+    shareOrCopyText(buildDayQueryReportText(dqDate, dqType), `تقرير يوم ${formatDay(dqDate)}`);
+  });
+
+  document.getElementById('dayQueryCopyBtn')?.addEventListener('click', () => {
+    copyPlainText(buildDayQueryReportText(dqDate, dqType), 'تم نسخ تقرير اليوم');
   });
 
   // Network & foreground sync triggers
