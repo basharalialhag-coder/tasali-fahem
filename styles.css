@@ -1806,14 +1806,18 @@ tr:last-child td {
   flex-wrap: wrap;
 }
 
+.wa-btn {
+  background: #1a8a43 !important;
+  color: #fff !important;
+}
+
+.wa-btn:hover {
+  background: #157337 !important;
+}
+
 .day-query-send-actions .wa-btn {
   flex: 1.4;
   min-width: 150px;
-  background: #1a8a43;
-}
-
-.day-query-send-actions .wa-btn:hover {
-  background: #157337;
 }
 
 .day-query-send-actions .btn-secondary {

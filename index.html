@@ -326,7 +326,7 @@
         <div class="card-head" style="flex-wrap:wrap;">
           <div>
             <h2 class="card-title">📆 قائمة الإغلاقات الأسبوعية (كل سبت)</h2>
-            <div class="helper-note">سجل كامل لكل أسبوع أغلقته (من الأحد إلى السبت) مع إمكانية العرض أو الإرسال بالواتساب</div>
+            <div class="helper-note">كل أسبوع يبدأ السبت وينتهي الجمعة — أغلقه كل سبت وصدّر تقريره مباشرة للواتساب</div>
           </div>
           <span id="weeklyCountBadge" class="badge-fixed tabular">0 أسبوع</span>
         </div>
@@ -688,6 +688,11 @@
           <label for="profileNewPassword">كلمة السر الجديدة (اختياري)</label>
           <input id="profileNewPassword" type="password" dir="ltr" inputmode="numeric" placeholder="اتركه فارغاً للإبقاء" class="input tabular" />
         </div>
+      </div>
+
+      <div class="field">
+        <label for="profileWhatsApp">رقم الواتساب لإرسال التقارير (الأسبوعي واليومي)</label>
+        <input id="profileWhatsApp" type="tel" dir="ltr" inputmode="tel" maxlength="20" placeholder="0566791509" class="input tabular" />
       </div>
 
       <button id="saveProfileBtn" type="button" class="btn-primary">حفظ تعديلات الحساب</button>

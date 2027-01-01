@@ -7,6 +7,7 @@
   const AUTH_KEY = 'tasali_fahem_auth_v1';
   const SESSION_KEY = 'tasali_fahem_session_v1';
   const WA_PREF_KEY = 'tasali_fahem_wa_v1';
+  const DEFAULT_WA_NUMBER = '0566791509';
   const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
   const WEEKDAYS_AR = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
@@ -132,17 +133,30 @@
     return `${wd}، ${parts[2]} ${MONTHS[parts[1] - 1]} ${parts[0]}`;
   }
 
-  // Weekly closure cycle: Sunday -> Saturday (closed every Saturday)
-  function getSaturdayOfWeek(iso) {
+  // Weekly closure cycle: Saturday -> Friday (7 days), reviewed & closed every Saturday
+  function getWeekStartSaturday(iso) {
     const parts = String(iso || todayISO()).split('-').map(Number);
     if (parts.length !== 3) return todayISO();
     const d = new Date(parts[0], parts[1] - 1, parts[2]);
-    const daysToSat = 6 - d.getDay(); // Sun(0)->+6, ..., Sat(6)->0
-    return addDaysISO(iso, daysToSat);
+    const daysSinceSat = (d.getDay() + 1) % 7; // Sat(6)->0, Sun(0)->1, ..., Fri(5)->6
+    return addDaysISO(iso, -daysSinceSat);
   }
 
-  function getSundayOfWeek(satIso) {
-    return addDaysISO(satIso, -6);
+  function getWeekEndFriday(satStartIso) {
+    return addDaysISO(satStartIso, 6);
+  }
+
+  function getDefaultWeekStart() {
+    const today = todayISO();
+    const thisSat = getWeekStartSaturday(today);
+    // On Saturday, default to the just-finished week (last Sat -> yesterday Fri) so it's ready to close
+    if (new Date().getDay() === 6) {
+      const prevSat = addDaysISO(thisSat, -7);
+      if (!(state && state.weeklyClosures && state.weeklyClosures[prevSat])) {
+        return prevSat;
+      }
+    }
+    return thisSat;
   }
 
   function toAsciiDigits(str) {
@@ -160,11 +174,18 @@
     return digits;
   }
 
+  function getSavedWhatsApp() {
+    const saved = safeGet(WA_PREF_KEY);
+    if (typeof saved === 'string' && saved.trim()) return saved.trim();
+    return DEFAULT_WA_NUMBER;
+  }
+
   function openWhatsAppWithText(text) {
-    const savedWa = safeGet(WA_PREF_KEY);
-    const num = normalizeSaudiWhatsApp(savedWa || '');
+    const num = normalizeSaudiWhatsApp(getSavedWhatsApp());
     const encoded = encodeURIComponent(text);
-    const url = num ? `https://wa.me/${num}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+    const url = num
+      ? `https://api.whatsapp.com/send?phone=${num}&text=${encoded}`
+      : `https://api.whatsapp.com/send?text=${encoded}`;
     window.open(url, '_blank', 'noopener');
   }
 
@@ -337,7 +358,7 @@
 
   let activeMonth = monthOf(todayISO());
   let activePage = 'daily';
-  let activeWeekSat = getSaturdayOfWeek(todayISO());
+  let activeWeekSat = getDefaultWeekStart();
   let dqDate = todayISO();
   let dqType = 'all';
   let entryType = 'income';
@@ -594,6 +615,8 @@
     document.getElementById('profileUsername').value = user.username;
     document.getElementById('profileUsername').disabled = !isAdmin;
     document.getElementById('profileNewPassword').value = '';
+    const waProfileInput = document.getElementById('profileWhatsApp');
+    if (waProfileInput) waProfileInput.value = getSavedWhatsApp();
     document.getElementById('profileDisplayName').textContent = user.username;
     document.getElementById('profileAvatar').textContent = user.username.slice(0, 1).toUpperCase();
 
@@ -1253,24 +1276,30 @@
     });
   }
 
-  // ==================== WEEKLY CLOSURE (EVERY SATURDAY: SUN -> SAT) ====================
-  function getWeekStats(satISO) {
-    const weekStart = getSundayOfWeek(satISO);
-    const weekEnd = satISO;
-    const saved = state.weeklyClosures && state.weeklyClosures[satISO];
+  // ==================== WEEKLY CLOSURE (SATURDAY -> FRIDAY, CLOSED EVERY SATURDAY) ====================
+  function getWeekStats(satStartISO) {
+    const weekStart = satStartISO; // Saturday
+    const weekEnd = getWeekEndFriday(satStartISO); // Friday
+    const saved = state.weeklyClosures && state.weeklyClosures[satStartISO];
 
     const liveDays = [];
+    const weekEntries = [];
     let liveIncome = 0;
     let liveExpense = 0;
-    let liveCount = 0;
+    let liveIncomeCount = 0;
+    let liveExpenseCount = 0;
     for (let i = 0; i < 7; i++) {
       const d = addDaysISO(weekStart, i);
       const dayEntries = (state.entries || []).filter(e => e.date === d);
-      const inc = round2(dayEntries.filter(e => e.type === 'income').reduce((s, e) => s + (Number(e.amount) || 0), 0));
-      const exp = round2(dayEntries.filter(e => e.type === 'expense').reduce((s, e) => s + (Number(e.amount) || 0), 0));
+      const incList = dayEntries.filter(e => e.type === 'income');
+      const expList = dayEntries.filter(e => e.type === 'expense');
+      const inc = round2(incList.reduce((s, e) => s + (Number(e.amount) || 0), 0));
+      const exp = round2(expList.reduce((s, e) => s + (Number(e.amount) || 0), 0));
       liveIncome = round2(liveIncome + inc);
       liveExpense = round2(liveExpense + exp);
-      liveCount += dayEntries.length;
+      liveIncomeCount += incList.length;
+      liveExpenseCount += expList.length;
+      dayEntries.forEach(e => weekEntries.push(e));
       liveDays.push({
         date: d,
         weekday: weekdayOfISO(d),
@@ -1284,56 +1313,95 @@
     if (saved) {
       return {
         isClosed: true,
-        satISO,
+        satStartISO,
         weekStart: saved.weekStart || weekStart,
         weekEnd: saved.weekEnd || weekEnd,
         income: Number(saved.income) || 0,
         expense: Number(saved.expense) || 0,
         net: Number(saved.net) || round2((Number(saved.income) || 0) - (Number(saved.expense) || 0)),
-        entriesCount: Number(saved.entriesCount) || 0,
+        entriesCount: Number(saved.entriesCount) || weekEntries.length,
+        incomeCount: Number(saved.incomeCount ?? liveIncomeCount) || 0,
+        expenseCount: Number(saved.expenseCount ?? liveExpenseCount) || 0,
         note: String(saved.note || ''),
         closedAt: saved.closedAt || null,
         closedBy: String(saved.closedBy || ''),
-        days: Array.isArray(saved.daysSnapshot) && saved.daysSnapshot.length ? saved.daysSnapshot : liveDays
+        days: Array.isArray(saved.daysSnapshot) && saved.daysSnapshot.length ? saved.daysSnapshot : liveDays,
+        entries: weekEntries
       };
     }
 
     return {
       isClosed: false,
-      satISO,
+      satStartISO,
       weekStart,
       weekEnd,
       income: liveIncome,
       expense: liveExpense,
       net: round2(liveIncome - liveExpense),
-      entriesCount: liveCount,
+      entriesCount: weekEntries.length,
+      incomeCount: liveIncomeCount,
+      expenseCount: liveExpenseCount,
       note: '',
       closedAt: null,
       closedBy: '',
-      days: liveDays
+      days: liveDays,
+      entries: weekEntries
     };
   }
 
-  function buildWeeklyReportText(satISO) {
-    const w = getWeekStats(satISO);
+  function buildWeeklyReportText(satStartISO) {
+    const w = getWeekStats(satStartISO);
     const store = authConfig.storeName || 'تسالي فاهم';
+    const avgDailySales = round2(w.income / 7);
+    const bestSalesDay = [...w.days].filter(d => d.income > 0).sort((a, b) => b.income - a.income)[0];
+    const topExpDay = [...w.days].filter(d => d.expense > 0).sort((a, b) => b.expense - a.expense)[0];
+
     const lines = [
-      `📆 *${store}* — الإغلاق الأسبوعي (السبت ${formatDay(w.weekEnd)})`,
-      `الفترة: من الأحد ${formatDay(w.weekStart)} إلى السبت ${formatDay(w.weekEnd)}`,
-      `الحالة: ${w.isClosed ? '✅ مغلق' : '⏳ مفتوح'}`,
+      `📆 *${store}* — التقرير والإغلاق الأسبوعي`,
+      `🗓️ الأسبوع: من السبت ${formatDay(w.weekStart)} إلى الجمعة ${formatDay(w.weekEnd)} (${String(w.weekEnd).slice(0, 4)})`,
+      `📌 الحالة: ${w.isClosed ? '✅ مغلق' : '⏳ مفتوح'}`,
       `━━━━━━━━━━━━━━`,
-      `💚 إجمالي المبيعات: ${money(w.income)}`,
-      `🔴 إجمالي المشتريات: ${money(w.expense)}`,
+      `💚 إجمالي المبيعات: ${money(w.income)} (${w.incomeCount} حركة)`,
+      `🔴 إجمالي المشتريات: ${money(w.expense)} (${w.expenseCount} حركة)`,
       `💰 صافي الأسبوع: ${money(w.net)}`,
-      `🧾 عدد الحركات: ${w.entriesCount}`
+      `📊 متوسط المبيعات اليومي: ${money(avgDailySales)}`,
+      `🧾 إجمالي الحركات: ${w.entriesCount}`
     ];
-    if (w.note) lines.push(`📝 ملاحظة: ${w.note}`);
-    const activeDays = w.days.filter(d => d.income > 0 || d.expense > 0);
-    if (activeDays.length) {
-      lines.push('', 'تفصيل الأيام:');
-      activeDays.forEach(d => {
+
+    if (bestSalesDay) {
+      lines.push(`🏆 أعلى يوم مبيعات: ${bestSalesDay.weekday} (${formatDay(bestSalesDay.date)}) — ${money(bestSalesDay.income)}`);
+    }
+    if (topExpDay) {
+      lines.push(`🛒 أكثر يوم مشتريات: ${topExpDay.weekday} (${formatDay(topExpDay.date)}) — ${money(topExpDay.expense)}`);
+    }
+    if (w.note) {
+      lines.push(`📝 ملاحظة الإغلاق: ${w.note}`);
+    }
+
+    lines.push('', `📅 *تفصيل الأيام (السبت ← الجمعة):*`);
+    w.days.forEach(d => {
+      if (d.income === 0 && d.expense === 0) {
+        lines.push(`• ${d.weekday} (${formatDay(d.date)}): لا توجد حركات`);
+      } else {
         lines.push(`• ${d.weekday} (${formatDay(d.date)}): مبيعات ${money(d.income)} | مشتريات ${money(d.expense)} | الصافي ${money(d.net)}`);
+      }
+    });
+
+    if (w.entries && w.entries.length) {
+      lines.push('', `🧾 *تفاصيل الحركات (${w.entries.length}):*`);
+      const maxShown = 25;
+      w.entries.slice(0, maxShown).forEach((e, idx) => {
+        const sign = e.type === 'income' ? '+' : '-';
+        const kind = e.type === 'income' ? 'مبيعات' : 'مشتريات';
+        lines.push(`${idx + 1}. ${formatDay(e.date)} | ${sign}${money(e.amount)} (${kind})${e.note ? ` — ${e.note}` : ''}`);
       });
+      if (w.entries.length > maxShown) {
+        lines.push(`... و${w.entries.length - maxShown} حركة إضافية`);
+      }
+    }
+
+    if (w.isClosed && w.closedAt) {
+      lines.push('', `🔒 أُغلق بتاريخ ${new Date(w.closedAt).toLocaleDateString('ar-SA')}${w.closedBy ? ` بواسطة ${w.closedBy}` : ''}`);
     }
     return lines.join('\n');
   }
@@ -1348,29 +1416,32 @@
     const w = getWeekStats(activeWeekSat);
     const canEdit = canCurrentUserEdit();
     const today = todayISO();
-    const thisWeekSat = getSaturdayOfWeek(today);
-    const isTodaySat = new Date().getDay() === 6 && activeWeekSat === today;
+    const thisWeekSat = getWeekStartSaturday(today);
+    const prevWeekSat = addDaysISO(thisWeekSat, -7);
+    const isTodaySat = new Date().getDay() === 6;
+    const isClosingFinishedWeek = isTodaySat && activeWeekSat === prevWeekSat;
     const closedDateStr = w.closedAt ? new Date(w.closedAt).toLocaleDateString('ar-SA') : '';
+    const savedWa = getSavedWhatsApp();
 
     currentCard.innerHTML = `
       <div class="card-head" style="flex-wrap:wrap; gap:8px;">
         <div>
-          <h2 class="card-title">📆 الإغلاق الأسبوعي — سبت ${formatDay(w.weekEnd)}</h2>
+          <h2 class="card-title">📆 الإغلاق الأسبوعي (السبت ← الجمعة)</h2>
           <div class="helper-note">${w.isClosed
             ? `تم الإغلاق بتاريخ ${closedDateStr}${w.closedBy ? ` بواسطة ${esc(w.closedBy)}` : ''}`
-            : (isTodaySat ? 'اليوم هو السبت — راجع أرقام الأسبوع ثم اضغط إغلاق الأسبوع' : 'يجمع مبيعات ومشتريات الأسبوع تلقائياً من الأحد إلى السبت')}</div>
+            : (isClosingFinishedWeek ? 'اليوم السبت — راجع الأسبوع المنتهي (السبت ← الجمعة) وأغلقه وأرسل التقرير للواتساب' : 'الأسبوع يبدأ يوم السبت وينتهي يوم الجمعة — كل سبت تحسب وتقفل الأسبوع المنتهي')}</div>
         </div>
         <div style="display:flex; gap:6px; align-items:center;">
-          ${isTodaySat && !w.isClosed ? '<span class="status-badge open">اليوم السبت</span>' : ''}
+          ${isClosingFinishedWeek && !w.isClosed ? '<span class="status-badge open">جاهز لإغلاق السبت</span>' : ''}
           <span class="status-badge ${w.isClosed ? 'closed' : 'open'}">${w.isClosed ? 'مغلق' : 'مفتوح'}</span>
         </div>
       </div>
 
       <div class="weekly-nav-bar no-print">
         <button id="prevWeekBtn" type="button" class="chip-btn">◀ الأسبوع السابق</button>
-        <div class="weekly-range-label tabular">الأحد ${formatDay(w.weekStart)} ← السبت ${formatDay(w.weekEnd)} (${w.weekEnd.slice(0, 4)})</div>
-        <div style="display:flex; gap:6px;">
-          ${activeWeekSat !== thisWeekSat ? '<button id="thisWeekBtn" type="button" class="chip-btn">هذا الأسبوع</button>' : ''}
+        <div class="weekly-range-label tabular">السبت ${formatDay(w.weekStart)} ← الجمعة ${formatDay(w.weekEnd)} (${String(w.weekEnd).slice(0, 4)})</div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          ${activeWeekSat !== thisWeekSat ? '<button id="thisWeekBtn" type="button" class="chip-btn">الأسبوع الحالي</button>' : ''}
           <button id="nextWeekBtn" type="button" class="chip-btn">الأسبوع التالي ▶</button>
         </div>
       </div>
@@ -1416,7 +1487,7 @@
           </tbody>
         </table>
       </div>
-      <div class="helper-note" style="margin-top:6px;">اضغط على أي يوم في الجدول لعرض تفاصيله وإرسالها فوراً.</div>
+      <div class="helper-note" style="margin-top:6px;">اضغط على أي يوم في الجدول لعرض تفاصيله وإرسالها فوراً على الواتساب.</div>
 
       ${!w.isClosed && canEdit ? `
         <div class="field no-print" style="margin-top:12px;">
@@ -1429,15 +1500,20 @@
         <div class="weekly-card-note" style="margin-top:10px;">📝 <strong>ملاحظة الإغلاق:</strong> ${esc(w.note)}</div>
       ` : ''}
 
+      <div class="day-query-wa-box no-print" style="margin-top:12px;">
+        <label for="weeklyWaNumberInput" class="helper-note" style="display:block; margin-bottom:4px;">📲 رقم الواتساب المحفوظ لتصدير التقرير الأسبوعي:</label>
+        <input id="weeklyWaNumberInput" type="tel" dir="ltr" inputmode="tel" value="${esc(savedWa)}" placeholder="0566791509" class="input tabular" />
+      </div>
+
       <div class="archive-actions no-print" style="margin-top:12px;">
         ${!w.isClosed && canEdit ? `
-          <button id="closeWeekBtn" type="button" class="btn-primary" style="flex:1; min-width:190px;">🔒 إغلاق أسبوع السبت (${formatDay(w.weekEnd)})</button>
+          <button id="closeWeekBtn" type="button" class="btn-primary" style="flex:1; min-width:190px;">🔒 إغلاق الأسبوع (${formatDay(w.weekStart)} ← ${formatDay(w.weekEnd)})</button>
         ` : ''}
+        <button id="weeklyWaBtn" type="button" class="btn-primary wa-btn" style="flex:1; min-width:190px;">📲 إرسال التقرير الأسبوعي واتساب</button>
+        <button id="weeklyCopyBtn" type="button" class="btn-secondary">📋 نسخ التقرير</button>
         ${w.isClosed && canEdit ? `
           <button id="reopenWeekBtn" type="button" class="btn-danger">🔓 إعادة فتح الأسبوع</button>
         ` : ''}
-        <button id="weeklyWaBtn" type="button" class="btn-secondary">📲 إرسال واتساب</button>
-        <button id="weeklyCopyBtn" type="button" class="btn-secondary">📋 نسخ الملخص</button>
       </div>
     `;
 
@@ -1450,23 +1526,30 @@
       renderWeeklyPage();
     });
     document.getElementById('thisWeekBtn')?.addEventListener('click', () => {
-      activeWeekSat = getSaturdayOfWeek(todayISO());
+      activeWeekSat = getWeekStartSaturday(todayISO());
       renderWeeklyPage();
     });
     currentCard.querySelectorAll('[data-weekly-day]').forEach(row => {
       row.addEventListener('click', () => openDayQueryModal(row.dataset.weeklyDay, 'all'));
     });
 
+    document.getElementById('weeklyWaNumberInput')?.addEventListener('input', (ev) => {
+      const v = String(ev.target.value || '').trim();
+      safeSet(WA_PREF_KEY, v || DEFAULT_WA_NUMBER);
+    });
+
     document.getElementById('weeklyWaBtn')?.addEventListener('click', () => {
+      const waIn = (document.getElementById('weeklyWaNumberInput')?.value || '').trim();
+      if (waIn) safeSet(WA_PREF_KEY, waIn);
       openWhatsAppWithText(buildWeeklyReportText(activeWeekSat));
     });
     document.getElementById('weeklyCopyBtn')?.addEventListener('click', () => {
-      copyPlainText(buildWeeklyReportText(activeWeekSat), 'تم نسخ ملخص الإغلاق الأسبوعي');
+      copyPlainText(buildWeeklyReportText(activeWeekSat), 'تم نسخ التقرير الأسبوعي الكامل');
     });
 
     document.getElementById('closeWeekBtn')?.addEventListener('click', () => {
       const noteVal = (document.getElementById('weeklyNoteInput')?.value || '').trim();
-      confirmAction(`هل تريد تنفيذ الإغلاق الأسبوعي ليوم السبت ${formatDay(w.weekEnd)}؟ سيتم حفظ ملخص الأسبوع في القائمة.`, () => {
+      confirmAction(`هل تريد تنفيذ الإغلاق الأسبوعي (السبت ${formatDay(w.weekStart)} ← الجمعة ${formatDay(w.weekEnd)})؟ سيتم حفظ ملخص الأسبوع في القائمة.`, () => {
         const curUser = getCurrentUser();
         const obj = {
           id: activeWeekSat,
@@ -1476,6 +1559,8 @@
           expense: w.expense,
           net: w.net,
           entriesCount: w.entriesCount,
+          incomeCount: w.incomeCount,
+          expenseCount: w.expenseCount,
           note: noteVal,
           daysSnapshot: w.days,
           closedAt: Date.now(),
@@ -1487,12 +1572,12 @@
         saveLocal();
         queueOp('weeklyClosures', activeWeekSat, 'put', obj);
         render();
-        toast(`تم الإغلاق الأسبوعي لسبت ${formatDay(activeWeekSat)}`);
+        toast(`تم إغلاق أسبوع ${formatDay(w.weekStart)} ← ${formatDay(w.weekEnd)} — اضغط إرسال واتساب لتصديره`);
       }, 'نعم، إغلاق الأسبوع');
     });
 
     document.getElementById('reopenWeekBtn')?.addEventListener('click', () => {
-      confirmAction(`هل تريد إعادة فتح إغلاق أسبوع السبت ${formatDay(activeWeekSat)}؟`, () => {
+      confirmAction(`هل تريد إعادة فتح إغلاق أسبوع (السبت ${formatDay(w.weekStart)} ← الجمعة ${formatDay(w.weekEnd)})؟`, () => {
         if (state.weeklyClosures) delete state.weeklyClosures[activeWeekSat];
         saveLocal();
         queueOp('weeklyClosures', activeWeekSat, 'del');
@@ -1501,14 +1586,14 @@
       }, 'نعم، إعادة فتح');
     });
 
-    // History list of all closed Saturday weeks
+    // History list of all closed Saturday->Friday weeks
     const map = state.weeklyClosures && typeof state.weeklyClosures === 'object' ? state.weeklyClosures : {};
     const keys = Object.keys(map).sort((a, b) => b.localeCompare(a));
     if (badgeEl) badgeEl.textContent = `${keys.length} أسبوع`;
 
     if (!keys.length) {
       if (totalsEl) totalsEl.innerHTML = '';
-      histEl.innerHTML = '<div class="empty-state">لا توجد إغلاقات أسبوعية محفوظة بعد. كل يوم سبت اضغط على زر «إغلاق أسبوع السبت» بالأعلى لحفظه هنا.</div>';
+      histEl.innerHTML = '<div class="empty-state">لا توجد إغلاقات أسبوعية محفوظة بعد. كل يوم سبت اضغط على زر «إغلاق الأسبوع» بالأعلى ثم أرسل التقرير للواتساب.</div>';
       return;
     }
 
@@ -1534,15 +1619,17 @@
       <div class="weekly-history-grid">
         ${keys.map(k => {
           const c = map[k];
+          const wStart = c.weekStart || k;
+          const wEnd = c.weekEnd || getWeekEndFriday(k);
           const net = Number(c.net) || 0;
           const closedOn = c.closedAt ? new Date(c.closedAt).toLocaleDateString('ar-SA') : '-';
           return `
             <div class="weekly-card ${k === activeWeekSat ? 'active-week' : ''}">
               <div class="weekly-card-head">
-                <strong>📆 سبت ${formatDay(c.weekEnd || k)}</strong>
+                <strong>📆 ${formatDay(wStart)} ← ${formatDay(wEnd)}</strong>
                 <span class="status-badge closed">مغلق</span>
               </div>
-              <div class="list-meta tabular">الأحد ${formatDay(c.weekStart || getSundayOfWeek(k))} ← السبت ${formatDay(c.weekEnd || k)} (${String(k).slice(0, 4)})</div>
+              <div class="list-meta tabular">السبت ${formatDay(wStart)} إلى الجمعة ${formatDay(wEnd)} (${String(wEnd).slice(0, 4)})</div>
               <div class="weekly-card-row"><span>المبيعات</span><b class="c-income tabular">${money(c.income)}</b></div>
               <div class="weekly-card-row"><span>المشتريات</span><b class="c-expense tabular">${money(c.expense)}</b></div>
               <div class="weekly-card-row"><span>الصافي</span><b class="${net >= 0 ? 'c-income' : 'c-expense'} tabular">${money(net)}</b></div>
@@ -1571,12 +1658,12 @@
       btn.addEventListener('click', () => openWhatsAppWithText(buildWeeklyReportText(btn.dataset.wkWa)));
     });
     histEl.querySelectorAll('[data-wk-copy]').forEach(btn => {
-      btn.addEventListener('click', () => copyPlainText(buildWeeklyReportText(btn.dataset.wkCopy), 'تم نسخ ملخص الأسبوع'));
+      btn.addEventListener('click', () => copyPlainText(buildWeeklyReportText(btn.dataset.wkCopy), 'تم نسخ التقرير الأسبوعي'));
     });
     histEl.querySelectorAll('[data-wk-del]').forEach(btn => {
       btn.addEventListener('click', () => {
         const satKey = btn.dataset.wkDel;
-        confirmAction(`إعادة فتح إغلاق أسبوع السبت ${formatDay(satKey)}؟`, () => {
+        confirmAction(`إعادة فتح إغلاق أسبوع ${formatDay(satKey)}؟`, () => {
           if (state.weeklyClosures) delete state.weeklyClosures[satKey];
           saveLocal();
           queueOp('weeklyClosures', satKey, 'del');
@@ -1835,7 +1922,7 @@
     const textEl = document.getElementById('dayQueryText');
     if (textEl) textEl.value = '';
     const waEl = document.getElementById('dayQueryWaInput');
-    if (waEl) waEl.value = String(safeGet(WA_PREF_KEY) || '');
+    if (waEl) waEl.value = getSavedWhatsApp();
     renderDayQueryResult();
     document.getElementById('dayQueryModal').classList.remove('hidden');
   }
@@ -2270,13 +2357,19 @@
     if (activePage === 'archive') renderArchivePage();
     if (activePage === 'weekly') renderWeeklyPage();
 
-    // Show Saturday weekly-closure reminder strip only on Saturdays if today's Saturday week is not yet closed
+    // Show Saturday weekly-closure reminder strip on Saturdays if the finished Sat->Fri week is not yet closed
     const satStrip = document.getElementById('saturdayReminderStrip');
     if (satStrip) {
       const today = todayISO();
       const isSat = new Date().getDay() === 6;
-      const alreadyClosedToday = Boolean(state.weeklyClosures && state.weeklyClosures[today]);
-      satStrip.classList.toggle('hidden', !(isSat && !alreadyClosedToday && activePage !== 'weekly'));
+      const finishedWeekStart = addDaysISO(today, -7); // last Saturday
+      const finishedWeekEnd = addDaysISO(today, -1);   // yesterday Friday
+      const alreadyClosedLastWeek = Boolean(state.weeklyClosures && state.weeklyClosures[finishedWeekStart]);
+      const remTxt = document.getElementById('saturdayReminderText');
+      if (remTxt && isSat) {
+        remTxt.textContent = `📆 اليوم السبت — جاهز لإغلاق الأسبوع المنتهي (السبت ${formatDay(finishedWeekStart)} ← الجمعة ${formatDay(finishedWeekEnd)}).`;
+      }
+      satStrip.classList.toggle('hidden', !(isSat && !alreadyClosedLastWeek && activePage !== 'weekly'));
     }
 
     const summary = getMonthSummary(activeMonth);
@@ -3087,6 +3180,8 @@
       user.username = username;
     }
     if (newPass) user.password = newPass;
+    const waProfileVal = (document.getElementById('profileWhatsApp')?.value || '').trim();
+    safeSet(WA_PREF_KEY, waProfileVal || DEFAULT_WA_NUMBER);
     safeSet(AUTH_KEY, authConfig);
     syncUsersToCloud();
     applyStoreBrand();
@@ -3347,7 +3442,7 @@
     openDayQueryModal();
   });
   document.getElementById('goWeeklyBtn')?.addEventListener('click', () => {
-    activeWeekSat = getSaturdayOfWeek(todayISO());
+    activeWeekSat = getDefaultWeekStart();
     activePage = 'weekly';
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
