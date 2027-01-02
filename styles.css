@@ -2041,4 +2041,388 @@ tr:last-child td {
   opacity: 0.68;
 }
 
+/* ==================== LUXURY CREAMY UI UPGRADE (v16) ==================== */
+
+/* 1. Luxury Login Screen */
+.auth-screen {
+  background: linear-gradient(155deg, #fff7ea 0%, #fbf7f0 52%, #f2e7d6 100%) !important;
+}
+
+.auth-card-luxury {
+  border: 1.5px solid #e7d8c2;
+  box-shadow: 0 18px 42px rgba(107, 74, 42, 0.11), 0 2px 8px rgba(107, 74, 42, 0.05);
+  border-radius: 24px;
+  padding: 26px 22px;
+}
+
+.auth-logo-ring {
+  width: 78px;
+  height: 78px;
+  margin: 0 auto 10px;
+  border-radius: 22px;
+  background: linear-gradient(145deg, #fff4e2, #f7e6cc);
+  border: 1.5px solid #e8d0ae;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 16px rgba(217, 107, 22, 0.12);
+}
+
+.auth-logo-ring .auth-logo {
+  margin: 0;
+  width: 58px;
+  height: 58px;
+  border-radius: 14px;
+}
+
+.btn-biometric-hero {
+  width: 100%;
+  min-height: 50px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, #e0721c 0%, #c85c0e 100%) !important;
+  color: #ffffff !important;
+  border: none !important;
+  font-weight: 800;
+  font-size: 0.94rem;
+  box-shadow: 0 6px 16px rgba(217, 107, 22, 0.24);
+  margin-top: 4px;
+  margin-bottom: 2px;
+}
+
+.btn-biometric-hero:hover {
+  filter: brightness(1.04);
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 10px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.auth-submit-btn {
+  background: var(--surface) !important;
+  color: var(--text) !important;
+  border: 1.5px solid var(--border) !important;
+  box-shadow: none !important;
+}
+
+.auth-submit-btn:hover {
+  background: #ece0ce !important;
+}
+
+/* 2. Smart Home Alert Strip */
+.home-smart-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fff2dc 0%, #fce8c7 100%);
+  border: 1.5px solid #e7c691;
+  font-size: 0.83rem;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 12px;
+}
+
+.home-smart-alert.is-danger {
+  background: var(--expense-bg);
+  border-color: color-mix(in srgb, var(--expense) 35%, transparent);
+  color: var(--expense);
+}
+
+.home-smart-alert-btn {
+  background: var(--card);
+  color: var(--primary);
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--border));
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* 3. Luxury Today Hero Card */
+.today-hero-card {
+  background: linear-gradient(135deg, #fff7ea 0%, #f7e7ce 100%);
+  border: 1.5px solid #e7cea8;
+  border-radius: 20px;
+  padding: 16px;
+  margin-bottom: 12px;
+  box-shadow: 0 8px 22px rgba(176, 102, 32, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.today-hero-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.today-hero-greet {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.today-hero-date {
+  font-size: 1.02rem;
+  font-weight: 900;
+  color: var(--text);
+  margin-top: 1px;
+}
+
+.today-hero-net {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid #e7d6bd;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.today-hero-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.today-hero-tile {
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid #ecdcc4;
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+
+.today-hero-tile-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--muted);
+  display: block;
+}
+
+.today-hero-tile-val {
+  font-size: 1.15rem;
+  font-weight: 900;
+  display: block;
+  margin-top: 2px;
+}
+
+.today-hero-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.today-hero-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+
+.today-hero-bar-bg {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid #e9d6b8;
+  overflow: hidden;
+}
+
+.today-hero-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #e0721c, #16794c);
+  transition: width 0.25s ease;
+}
+
+.today-hero-bar-fill.done {
+  background: #16794c;
+}
+
+/* 4. Quick Actions Bar */
+.quick-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.qa-tile {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  color: var(--text);
+  box-shadow: 0 2px 8px rgba(107, 74, 42, 0.04);
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.qa-tile:hover {
+  border-color: var(--primary);
+  background: #fff9f0;
+  transform: translateY(-1px);
+}
+
+.qa-icon {
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.qa-label {
+  font-size: 0.76rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* 5. Monthly Summary Cards with Tinted Icons & Profit Gradient */
+.stat-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+
+.stat-icon-pill {
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.82rem;
+  flex-shrink: 0;
+}
+
+.stat-icon-pill.inc { background: #e8f6ee; }
+.stat-icon-pill.exp { background: #fdecec; }
+.stat-icon-pill.fix { background: #fef3e2; }
+.stat-icon-pill.net { background: rgba(255, 255, 255, 0.85); }
+
+.stat-card.profit-pos {
+  background: linear-gradient(135deg, #eef9f2 0%, #dff3e7 100%) !important;
+  border-color: #b7e2c9 !important;
+}
+
+.stat-card.profit-neg {
+  background: linear-gradient(135deg, #fef1f0 0%, #fde2e0 100%) !important;
+  border-color: #f3c1bd !important;
+}
+
+/* 6. Quick Note Presets & Dynamic Save Button */
+.note-presets-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.note-preset-chip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.note-preset-chip:hover {
+  background: #ecdcc6;
+  border-color: var(--primary);
+}
+
+#addEntryBtn.btn-save-income {
+  background: #16794c;
+}
+
+#addEntryBtn.btn-save-income:hover {
+  background: #12623d;
+}
+
+#addEntryBtn.btn-save-expense {
+  background: #c8372d;
+}
+
+#addEntryBtn.btn-save-expense:hover {
+  background: #ab2c23;
+}
+
+/* 7. Grouped Side Drawer */
+.drawer-group-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--muted);
+  padding: 8px 10px 4px;
+  letter-spacing: 0.01em;
+}
+
+.drawer-group {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+
+.drawer-pill {
+  margin-inline-start: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--primary);
+  font-size: 0.7rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* 8. Cleaner Mobile Header Spacing */
+@media (max-width: 520px) {
+  #openProfileBtn #headerUsername {
+    display: none;
+  }
+  .header-controls {
+    gap: 5px;
+  }
+  .profile-pill {
+    padding: 6px 8px;
+  }
+}
+
+
 

@@ -615,7 +615,7 @@
     const bioTxt = document.getElementById('biometricBtnText');
     if (!bioBtn || !bioTxt) return;
     const hasAnyBio = authConfig.users.some(u => Boolean(u.bioCredId));
-    bioTxt.textContent = hasAnyBio ? 'الدخول ببصمة اليد' : 'الدخول ببصمة اليد (يتطلب التفعيل أولاً)';
+    bioTxt.textContent = hasAnyBio ? 'الدخول السريع ببصمة الجوال' : 'الدخول ببصمة الجوال (يتطلب التفعيل أولاً)';
   }
 
   function renderUsersList() {
@@ -2597,21 +2597,131 @@
     const summary = getMonthSummary(activeMonth);
     const isPos = summary.netProfit >= 0;
 
+    // Smart Home Alert Strip (Expiring/Expired Fixed Costs + Pinned Notes)
+    const alertStrip = document.getElementById('homeSmartAlertStrip');
+    if (alertStrip) {
+      const expiring = (state.fixed || [])
+        .map(f => ({ f, badge: getFixedRenewalBadge(f) }))
+        .filter(x => x.badge && (x.badge.cls === 'expired' || x.badge.cls === 'soon'))
+        .sort((a, b) => a.badge.daysLeft - b.badge.daysLeft);
+      const pinnedNotes = (state.notes || []).filter(n => n.pinned);
+      const parts = [];
+      let targetPage = 'notes';
+      let isDanger = false;
+      if (expiring.length) {
+        const top = expiring[0];
+        isDanger = top.badge.cls === 'expired';
+        parts.push(`${isDanger ? '🔴' : '⏰'} ${esc(top.f.name)}: ${esc(top.badge.text)}`);
+        targetPage = 'costs';
+      }
+      if (pinnedNotes.length) {
+        parts.push(`📌 ${pinnedNotes.length} ملاحظة مثبتة`);
+      }
+      if (parts.length) {
+        alertStrip.className = `home-smart-alert no-print${isDanger ? ' is-danger' : ''}`;
+        alertStrip.innerHTML = `
+          <span>${parts.join(' • ')}</span>
+          <button type="button" id="homeAlertGoBtn" class="home-smart-alert-btn">عرض</button>
+        `;
+        document.getElementById('homeAlertGoBtn')?.addEventListener('click', () => {
+          activePage = targetPage;
+          render();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      } else {
+        alertStrip.classList.add('hidden');
+        alertStrip.innerHTML = '';
+      }
+    }
+
+    // Drawer pinned-notes pill
+    const drawerPinBadge = document.getElementById('drawerPinnedNotesBadge');
+    if (drawerPinBadge) {
+      const pCount = (state.notes || []).filter(n => n.pinned).length;
+      if (pCount > 0) {
+        drawerPinBadge.textContent = `${pCount} مثبتة`;
+        drawerPinBadge.classList.remove('hidden');
+      } else {
+        drawerPinBadge.classList.add('hidden');
+      }
+    }
+
+    // Luxury Today Hero Card (Today's Sales / Purchases / Net + Daily Target Progress)
+    const todayHeroEl = document.getElementById('todayHeroCard');
+    if (todayHeroEl) {
+      const curUser = getCurrentUser();
+      const tIso = todayISO();
+      const todayEntries = (state.entries || []).filter(e => e.date === tIso);
+      const todaySales = round2(todayEntries.filter(e => e.type === 'income').reduce((s, e) => s + (Number(e.amount) || 0), 0));
+      const todayPurchases = round2(todayEntries.filter(e => e.type === 'expense').reduce((s, e) => s + (Number(e.amount) || 0), 0));
+      const todayNet = round2(todaySales - todayPurchases);
+
+      const totalDays = daysInMonth(activeMonth);
+      const fixedPlusWorkers = summary.totalFixedAndWorkers;
+      const dailyCoverBase = totalDays > 0 ? round2(fixedPlusWorkers / totalDays) : 0;
+      const isCurrentMonth = monthOf(tIso) === activeMonth;
+      const progressPct = isCurrentMonth
+        ? (dailyCoverBase > 0 ? Math.min(100, Math.round((todaySales / dailyCoverBase) * 100)) : 100)
+        : (fixedPlusWorkers > 0 ? Math.min(100, Math.round((summary.income / fixedPlusWorkers) * 100)) : 100);
+      const isCovered = isCurrentMonth ? (dailyCoverBase <= 0 || todaySales >= dailyCoverBase) : (summary.income >= fixedPlusWorkers);
+
+      todayHeroEl.innerHTML = `
+        <div class="today-hero-head">
+          <div>
+            <div class="today-hero-greet">أهلاً يا ${esc(curUser ? curUser.username : 'bashar')} • ملخص اليوم</div>
+            <div class="today-hero-date">${formatFullDateAr(tIso)}</div>
+          </div>
+          <span class="today-hero-net tabular ${todayNet >= 0 ? 'c-income' : 'c-expense'}">صافي اليوم: ${money(todayNet)}</span>
+        </div>
+        <div class="today-hero-grid">
+          <div class="today-hero-tile">
+            <span class="today-hero-tile-label">مبيعات اليوم</span>
+            <span class="today-hero-tile-val tabular c-income">${money(todaySales)}</span>
+          </div>
+          <div class="today-hero-tile">
+            <span class="today-hero-tile-label">مشتريات اليوم</span>
+            <span class="today-hero-tile-val tabular c-expense">${money(todayPurchases)}</span>
+          </div>
+        </div>
+        <div class="today-hero-progress">
+          <div class="today-hero-progress-head">
+            <span>🎯 تغطية التكاليف والرواتب: <strong class="tabular">${money(dailyCoverBase)}</strong> / يوم</span>
+            <span class="tabular ${isCovered ? 'c-income' : 'c-fixed'}">${isCurrentMonth ? `${progressPct}% اليوم` : `تغطية الشهر ${progressPct}%`}</span>
+          </div>
+          <div class="today-hero-bar-bg">
+            <div class="today-hero-bar-fill ${isCovered ? 'done' : ''}" style="width:${progressPct}%"></div>
+          </div>
+        </div>
+      `;
+    }
+
     document.getElementById('summaryCards').innerHTML = `
       <div class="stat-card">
-        <span class="stat-label">الدخل (المبيعات)</span>
+        <div class="stat-head-row">
+          <span class="stat-label">مبيعات الشهر</span>
+          <span class="stat-icon-pill inc">💚</span>
+        </div>
         <span class="stat-value tabular c-income">${money(summary.income)}</span>
       </div>
       <div class="stat-card">
-        <span class="stat-label">الخرج (المشتريات)</span>
+        <div class="stat-head-row">
+          <span class="stat-label">مشتريات الشهر</span>
+          <span class="stat-icon-pill exp">🔴</span>
+        </div>
         <span class="stat-value tabular c-expense">${money(summary.expense)}</span>
       </div>
       <div class="stat-card">
-        <span class="stat-label">الرواتب والثابتة</span>
+        <div class="stat-head-row">
+          <span class="stat-label">الرواتب والثابتة</span>
+          <span class="stat-icon-pill fix">🧾</span>
+        </div>
         <span class="stat-value tabular c-fixed">${money(summary.totalFixedAndWorkers)}</span>
       </div>
       <div class="stat-card ${isPos ? 'profit-pos' : 'profit-neg'}">
-        <span class="stat-label">${isPos ? 'الربح الصافي' : 'صافي الخسارة'}</span>
+        <div class="stat-head-row">
+          <span class="stat-label">${isPos ? 'الربح الصافي' : 'صافي الخسارة'}</span>
+          <span class="stat-icon-pill net">💰</span>
+        </div>
         <span class="stat-value tabular ${isPos ? 'c-income' : 'c-expense'}">${money(summary.netProfit)}</span>
       </div>
     `;
@@ -2626,6 +2736,29 @@
         btn.classList.add(entryType === 'income' ? 'active-income' : 'active-expense');
       }
     });
+
+    // Quick Note Presets & Dynamic Save Button Color
+    const presetsEl = document.getElementById('entryNotePresets');
+    if (presetsEl) {
+      const presets = entryType === 'income'
+        ? ['مبيعات كاش', 'مبيعات مدى / شبكة', 'طلبات توصيل', 'مبيعات المساء']
+        : ['شراء بضاعة', 'بطاطس وزيت', 'علب وأكياس', 'مقاضي المحل'];
+      presetsEl.innerHTML = presets.map(p => `<button type="button" class="note-preset-chip" data-note-preset="${esc(p)}">${esc(p)}</button>`).join('');
+      presetsEl.querySelectorAll('[data-note-preset]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const noteInp = document.getElementById('entryNote');
+          if (noteInp) noteInp.value = btn.dataset.notePreset;
+          const amtInp = document.getElementById('entryAmount');
+          if (amtInp && !amtInp.value) amtInp.focus();
+        });
+      });
+    }
+    const addEntryBtn = document.getElementById('addEntryBtn');
+    if (addEntryBtn) {
+      addEntryBtn.classList.toggle('btn-save-income', entryType === 'income');
+      addEntryBtn.classList.toggle('btn-save-expense', entryType === 'expense');
+      addEntryBtn.textContent = entryType === 'income' ? 'حفظ المبيعات' : 'حفظ المشتريات';
+    }
 
     // Page 2 & 3: Workers & Fixed Costs
     renderWorkersList(summary);
@@ -3756,8 +3889,18 @@
   });
 
   // Quick Day Query & Send bindings
-  ['openDayQueryBtn', 'dailyDayQueryBtn', 'aiDayQueryBtn'].forEach(id => {
+  ['openDayQueryBtn', 'dailyDayQueryBtn', 'aiDayQueryBtn', 'qaDayQueryBtn'].forEach(id => {
     document.getElementById(id)?.addEventListener('click', () => openDayQueryModal());
+  });
+  document.querySelectorAll('[data-qa-page]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.qaPage;
+      if (!target) return;
+      if (target === 'weekly') activeWeekSat = getDefaultWeekStart();
+      activePage = target;
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
   });
   document.getElementById('drawerDayQueryBtn')?.addEventListener('click', () => {
     closeDrawer();

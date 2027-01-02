@@ -24,12 +24,21 @@
 <body>
   <!-- Lock / Login Screen -->
   <div id="authScreen" class="auth-screen">
-    <div class="auth-card">
+    <div class="auth-card auth-card-luxury">
       <div class="auth-brand">
-        <img src="./icons/logo.png" alt="شعار تسالي فاهم" class="auth-logo" />
+        <div class="auth-logo-ring">
+          <img src="./icons/logo.png" alt="شعار تسالي فاهم" class="auth-logo" />
+        </div>
         <h1 id="authStoreTitle">تسالي فاهم</h1>
-        <p class="auth-subtitle">تسجيل الدخول لإدارة الحسابات والتكاليف</p>
+        <p class="auth-subtitle">حسابات المحل • محمي بالدخول وبصمة الجوال</p>
       </div>
+
+      <button id="biometricLoginBtn" type="button" class="btn-biometric btn-biometric-hero">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>
+        <span id="biometricBtnText">الدخول السريع ببصمة الجوال</span>
+      </button>
+
+      <div class="auth-divider"><span>أو باسم المستخدم</span></div>
 
       <form id="loginForm" class="auth-form" autocomplete="on">
         <div class="field">
@@ -47,12 +56,7 @@
 
         <div id="authError" class="auth-error hidden"></div>
 
-        <button id="loginBtn" type="submit" class="btn-primary">دخول</button>
-
-        <button id="biometricLoginBtn" type="button" class="btn-biometric">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>
-          <span id="biometricBtnText">الدخول ببصمة اليد</span>
-        </button>
+        <button id="loginBtn" type="submit" class="btn-primary auth-submit-btn">دخول بكلمة السر</button>
       </form>
     </div>
   </div>
@@ -133,15 +137,41 @@
 
     <!-- ==================== PAGE 1: DAILY ACCOUNT ==================== -->
     <div id="pageDaily" class="app-page">
-      <!-- 4 Core Summary Cards -->
+      <!-- Smart Home Alerts (Expiring Contracts + Pinned Notes) -->
+      <div id="homeSmartAlertStrip" class="home-smart-alert no-print hidden"></div>
+
+      <!-- Luxury Today Hero Summary + Daily Target Progress -->
+      <section id="todayHeroCard" class="today-hero-card"></section>
+
+      <!-- Quick Actions Bar (1-tap access) -->
+      <section id="quickActionsBar" class="quick-actions-grid no-print" aria-label="إجراءات سريعة">
+        <button type="button" id="qaDayQueryBtn" class="qa-tile">
+          <span class="qa-icon">🔍</span>
+          <span class="qa-label">استعلام يوم</span>
+        </button>
+        <button type="button" data-qa-page="weekly" class="qa-tile">
+          <span class="qa-icon">📆</span>
+          <span class="qa-label">الأسبوعي</span>
+        </button>
+        <button type="button" data-qa-page="notes" class="qa-tile">
+          <span class="qa-icon">📝</span>
+          <span class="qa-label">ملاحظة</span>
+        </button>
+        <button type="button" data-qa-page="ai" class="qa-tile">
+          <span class="qa-icon">🤖</span>
+          <span class="qa-label">المحلل</span>
+        </button>
+      </section>
+
+      <!-- 4 Core Monthly Summary Cards -->
       <section id="summaryCards" class="summary-grid"></section>
 
-      <!-- Daily Target Progress Strip -->
-      <section id="dailyTargetStrip" class="target-strip no-print"></section>
+      <!-- Legacy Daily Target Strip (now integrated inside todayHeroCard) -->
+      <section id="dailyTargetStrip" class="target-strip no-print hidden"></section>
 
       <!-- Daily Entry Form -->
       <section id="dailyEntryCard" class="card no-print">
-        <h2 class="card-title">إضافة دخل أو خرج يومي</h2>
+        <h2 class="card-title">➕ تسجيل حركة يومية</h2>
 
         <div class="segmented">
           <button type="button" data-type="income" class="seg-btn type-btn">+ دخل / مبيعات</button>
@@ -162,6 +192,7 @@
         <div class="field">
           <label for="entryNote">البيان (اختياري)</label>
           <input id="entryNote" type="text" maxlength="80" placeholder="مثلاً: مبيعات اليوم، بطاطس وزيت..." class="input" />
+          <div id="entryNotePresets" class="note-presets-row"></div>
         </div>
 
         <div class="img-attach-row">
@@ -500,16 +531,27 @@
     </div>
 
     <div class="drawer-nav">
-      <button type="button" data-page="daily" class="drawer-item active"><span>🏠</span><span>الحساب اليومي</span></button>
-      <button type="button" id="drawerDayQueryBtn" class="drawer-item"><span>🔍</span><span>استعلام يوم محدد وإرسال</span></button>
-      <button type="button" data-page="weekly" class="drawer-item"><span>📆</span><span>الإغلاق الأسبوعي (كل سبت)</span></button>
-      <button type="button" data-page="workers" class="drawer-item"><span>👷</span><span>العمال والرواتب</span></button>
-      <button type="button" data-page="costs" class="drawer-item"><span>🧾</span><span>التكاليف الثابتة</span></button>
-      <button type="button" data-page="notes" class="drawer-item"><span>📝</span><span>قائمة الملاحظات</span></button>
-      <button type="button" data-page="ai" class="drawer-item"><span>🤖</span><span>المحلل الذكي (AI)</span></button>
-      <button type="button" data-page="closure" class="drawer-item"><span>🔒</span><span>التقفيل الشهري</span></button>
-      <button type="button" data-page="archive" class="drawer-item"><span>📦</span><span>الأرشيف (الشهور المقفلة)</span></button>
-      <button type="button" data-page="chart" class="drawer-item"><span>📊</span><span>الرسم البياني الشهري</span></button>
+      <div class="drawer-group-label">العمل اليومي</div>
+      <div class="drawer-group">
+        <button type="button" data-page="daily" class="drawer-item active"><span>🏠</span><span>الحساب اليومي</span></button>
+        <button type="button" id="drawerDayQueryBtn" class="drawer-item"><span>🔍</span><span>استعلام يوم محدد وإرسال واتساب</span></button>
+        <button type="button" data-page="notes" class="drawer-item"><span>📝</span><span>قائمة الملاحظات</span><span id="drawerPinnedNotesBadge" class="drawer-pill hidden"></span></button>
+      </div>
+
+      <div class="drawer-group-label">الإغلاق والتقارير</div>
+      <div class="drawer-group">
+        <button type="button" data-page="weekly" class="drawer-item"><span>📆</span><span>الإغلاق الأسبوعي (السبت ← الجمعة)</span></button>
+        <button type="button" data-page="closure" class="drawer-item"><span>🔒</span><span>التقفيل الشهري</span></button>
+        <button type="button" data-page="archive" class="drawer-item"><span>📦</span><span>الأرشيف (الشهور المقفلة)</span></button>
+        <button type="button" data-page="ai" class="drawer-item"><span>🤖</span><span>المحلل الذكي (AI)</span></button>
+        <button type="button" data-page="chart" class="drawer-item"><span>📊</span><span>الرسم البياني الشهري</span></button>
+      </div>
+
+      <div class="drawer-group-label">الإدارة والمصاريف الثابتة</div>
+      <div class="drawer-group">
+        <button type="button" data-page="workers" class="drawer-item"><span>👷</span><span>العمال والرواتب</span></button>
+        <button type="button" data-page="costs" class="drawer-item"><span>🧾</span><span>التكاليف الثابتة والعقود</span></button>
+      </div>
     </div>
 
     <div class="drawer-footer">
