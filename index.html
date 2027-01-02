@@ -382,17 +382,18 @@
     <div id="pageChart" class="app-page hidden">
       <section id="chartSummaryStrip" class="summary-grid"></section>
       <section class="card">
-        <div class="card-head" style="flex-wrap:wrap;">
+        <div class="card-head" style="flex-wrap:wrap; gap:8px;">
           <div>
             <h2 class="card-title">الرسم البياني الشهري للربح والخسارة</h2>
-            <div class="helper-note">مقارنة المبيعات والمصاريف وصافي الربح أو الخسارة لكل شهر</div>
+            <div class="helper-note">اضغط على أي عمود (المبيعات أو المشتريات أو الربح الصافي) لعرض مبلغه فوق العمود مباشرة</div>
           </div>
           <div class="chart-legend">
-            <span><i class="dot-inc"></i> الدخل</span>
-            <span><i class="dot-exp"></i> المصاريف</span>
-            <span><i class="dot-net"></i> الصافي</span>
+            <span><i class="dot-inc"></i> المبيعات</span>
+            <span><i class="dot-exp"></i> المشتريات</span>
+            <span><i class="dot-net"></i> الربح الصافي</span>
           </div>
         </div>
+        <div id="chartSelectedInfo" class="chart-selected-info"></div>
         <div id="chartContainer" class="chart-wrap"></div>
       </section>
     </div>

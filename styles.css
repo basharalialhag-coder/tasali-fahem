@@ -1298,14 +1298,71 @@ tr:last-child td {
 .chart-wrap {
   width: 100%;
   overflow-x: auto;
-  padding-top: 6px;
+  padding-top: 4px;
 }
 
 .chart-svg {
   display: block;
   width: 100%;
-  min-width: 460px;
+  min-width: 320px;
   height: auto;
+}
+
+.chart-bar-hit {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chart-bar-hit rect.bar-vis {
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.chart-bar-hit:hover rect.bar-vis {
+  opacity: 1 !important;
+}
+
+.chart-selected-info {
+  margin: 10px 0 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.chart-selected-info.has-sel {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+}
+
+.chart-sel-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chart-sel-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.chart-sel-amount {
+  font-size: 1.2rem;
+  font-weight: 900;
+}
+
+.chart-sel-sub {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  color: var(--muted);
 }
 
 /* Menu Button & Responsive Nav */

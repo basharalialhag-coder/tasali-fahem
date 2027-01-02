@@ -2093,6 +2093,8 @@
     }, 'نعم، إعادة فتح');
   }
 
+  let selectedChartBar = null; // { mk: 'YYYY-MM', metric: 'inc' | 'exp' | 'net' }
+
   function renderChartPage() {
     const monthSet = new Set([activeMonth, ...Object.keys(state.closures || {})]);
     state.entries.forEach(e => {
@@ -2102,12 +2104,18 @@
     const monthsAsc = Array.from(monthSet).sort((a, b) => a.localeCompare(b)).slice(-12);
     const data = monthsAsc.map(mk => {
       const s = getMonthSummary(mk);
-      const totalOut = round2(s.expense + s.totalFixedAndWorkers);
-      return { mk, label: formatMonth(mk), inc: s.income, out: totalOut, net: s.netProfit };
+      return {
+        mk,
+        label: formatMonth(mk),
+        inc: s.income,
+        exp: s.expense,
+        fixedAndWorkers: s.totalFixedAndWorkers,
+        net: s.netProfit
+      };
     });
 
-    const totalInc = data.reduce((s, d) => s + d.inc, 0);
-    const totalNet = data.reduce((s, d) => s + d.net, 0);
+    const totalInc = round2(data.reduce((s, d) => s + d.inc, 0));
+    const totalNet = round2(data.reduce((s, d) => s + d.net, 0));
     const best = data.reduce((b, d) => (!b || d.net > b.net ? d : b), null);
 
     document.getElementById('chartSummaryStrip').innerHTML = `
@@ -2121,7 +2129,7 @@
       </div>
       <div class="stat-card">
         <span class="stat-label">أفضل شهر ربحاً</span>
-        <span class="stat-value tabular c-income" style="font-size:1rem;">${best ? `${best.label} (${money(best.net)})` : '-'}</span>
+        <span class="stat-value tabular c-income" style="font-size:0.95rem; line-height:1.35;">${best ? `${esc(best.label)}<br><small style="font-weight:800;">${money(best.net)}</small>` : '-'}</span>
       </div>
       <div class="stat-card">
         <span class="stat-label">الشهور المقفلة</span>
@@ -2130,45 +2138,117 @@
     `;
 
     const wrap = document.getElementById('chartContainer');
+    const infoEl = document.getElementById('chartSelectedInfo');
     if (!data.length) {
+      if (infoEl) infoEl.innerHTML = '';
       wrap.innerHTML = `<div class="empty-state">لا توجد بيانات كافية للرسم البياني بعد.</div>`;
       return;
     }
 
-    const colW = 88;
-    const padL = 18;
-    const padR = 18;
-    const width = Math.max(460, padL + padR + data.length * colW);
-    const height = 270;
-    const baseY = 185;
-    const maxPos = Math.max(100, ...data.map(d => Math.max(d.inc, d.out, d.net, 0)));
+    // Validate currently selected bar still exists in rendered months
+    if (selectedChartBar && !data.some(d => d.mk === selectedChartBar.mk)) {
+      selectedChartBar = null;
+    }
+
+    const metricMeta = {
+      inc: { title: 'المبيعات', color: 'var(--income)', cls: 'c-income', icon: '💚' },
+      exp: { title: 'المشتريات', color: 'var(--expense)', cls: 'c-expense', icon: '🔴' },
+      net: { title: 'الربح الصافي', color: 'var(--primary)', cls: 'c-income', icon: '💰' }
+    };
+
+    // Render top info strip for selected bar (or prompt if none clicked yet)
+    if (infoEl) {
+      if (selectedChartBar) {
+        const d = data.find(x => x.mk === selectedChartBar.mk);
+        const m = selectedChartBar.metric;
+        const val = d ? d[m] : 0;
+        const meta = metricMeta[m] || metricMeta.inc;
+        const valCls = m === 'net' ? (val >= 0 ? 'c-income' : 'c-expense') : meta.cls;
+        const netWord = m === 'net' && val < 0 ? 'صافي الخسارة' : meta.title;
+        infoEl.className = 'chart-selected-info has-sel';
+        infoEl.innerHTML = `
+          <div class="chart-sel-main">
+            <span class="chart-sel-label">📅 ${esc(d.label)} • ${meta.icon} ${netWord}:</span>
+            <span class="chart-sel-amount tabular ${valCls}">${money(val)}</span>
+          </div>
+          <div class="chart-sel-sub tabular">
+            <span>المبيعات: <strong class="c-income">${money(d.inc)}</strong></span>
+            <span>المشتريات: <strong class="c-expense">${money(d.exp)}</strong></span>
+            ${d.fixedAndWorkers > 0 ? `<span>الثابتة والرواتب: <strong class="c-fixed">${money(d.fixedAndWorkers)}</strong></span>` : ''}
+            <span>الصافي: <strong class="${d.net >= 0 ? 'c-income' : 'c-expense'}">${money(d.net)}</strong></span>
+          </div>
+        `;
+      } else {
+        infoEl.className = 'chart-selected-info';
+        infoEl.innerHTML = `<span class="chart-sel-label">👆 اضغط على أي عمود بالأسفل (المبيعات أو المشتريات أو الربح الصافي) ليظهر المبلغ فوقه مباشرة.</span>`;
+      }
+    }
+
+    const colW = 104;
+    const padL = 24;
+    const padR = 24;
+    const width = Math.max(360, padL + padR + data.length * colW);
+    const maxPos = Math.max(100, ...data.map(d => Math.max(d.inc, d.exp, d.net, 0)));
     const maxNeg = Math.max(0, ...data.map(d => (d.net < 0 ? Math.abs(d.net) : 0)));
-    const posScale = 140 / maxPos;
-    const negScale = maxNeg > 0 ? Math.min(posScale, 46 / maxNeg) : posScale;
+    const topSpace = 44; // room for floating callout pill above the tallest bar
+    const posArea = 136;
+    const baseY = topSpace + posArea; // 180
+    const negArea = maxNeg > 0 ? 48 : 8;
+    const height = baseY + negArea + 28;
+    const posScale = posArea / maxPos;
+    const negScale = maxNeg > 0 ? Math.min(posScale, 42 / maxNeg) : posScale;
+
+    let calloutSvg = '';
 
     const barsSvg = data.map((d, idx) => {
       const cx = padL + idx * colW + colW / 2;
-      const bw = 16;
-      const incH = Math.max(2, d.inc * posScale);
-      const outH = Math.max(2, d.out * posScale);
-      const netH = Math.max(2, Math.abs(d.net) * (d.net >= 0 ? posScale : negScale));
-      const netY = d.net >= 0 ? baseY - netH : baseY;
-      const netColor = d.net >= 0 ? 'var(--primary)' : 'var(--expense)';
-      const shortNet = Math.abs(d.net) >= 1000 ? `${(d.net / 1000).toFixed(1)}k` : String(Math.round(d.net));
+      const bw = 22;
+      const gap = 5;
+      const barConfigs = [
+        { metric: 'inc', x: cx - bw * 1.5 - gap, val: d.inc, color: 'var(--income)', label: 'المبيعات' },
+        { metric: 'exp', x: cx - bw * 0.5, val: d.exp, color: 'var(--expense)', label: 'المشتريات' },
+        { metric: 'net', x: cx + bw * 0.5 + gap, val: d.net, color: d.net >= 0 ? 'var(--primary)' : 'var(--expense)', label: d.net >= 0 ? 'الربح الصافي' : 'صافي الخسارة' }
+      ];
+
+      const groupBars = barConfigs.map(b => {
+        const isPos = b.val >= 0;
+        const h = Math.max(4, Math.abs(b.val) * (isPos ? posScale : negScale));
+        const y = isPos ? baseY - h : baseY;
+        const isSelected = Boolean(selectedChartBar && selectedChartBar.mk === d.mk && selectedChartBar.metric === b.metric);
+        const dimOpacity = selectedChartBar ? (isSelected ? 1 : 0.42) : 0.9;
+
+        if (isSelected) {
+          const pillText = `${b.label}: ${money(b.val)}`;
+          const pillW = Math.max(106, pillText.length * 7.2 + 18);
+          const pillH = 26;
+          const barCenterX = b.x + bw / 2;
+          const pillX = Math.max(6, Math.min(width - pillW - 6, barCenterX - pillW / 2));
+          const pillY = isPos ? Math.max(4, y - pillH - 8) : Math.max(4, baseY - pillH - 8);
+          const pointerY = pillY + pillH;
+          calloutSvg = `
+            <g class="chart-callout" pointer-events="none">
+              <rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="8" fill="${b.color}" />
+              <polygon points="${barCenterX - 5},${pointerY} ${barCenterX + 5},${pointerY} ${barCenterX},${pointerY + 6}" fill="${b.color}" />
+              <text x="${pillX + pillW / 2}" y="${pillY + 17}" text-anchor="middle" font-size="11.5" font-weight="800" fill="#ffffff">${esc(pillText)}</text>
+            </g>
+          `;
+        }
+
+        // Generous invisible tap target covering the whole column height so even small/zero bars are effortless to tap
+        return `
+          <g class="chart-bar-hit" data-chart-mk="${esc(d.mk)}" data-chart-metric="${b.metric}" role="button" tabindex="0" aria-label="${esc(d.label)} - ${b.label}: ${money(b.val)}">
+            <rect x="${b.x - 2}" y="${topSpace - 6}" width="${bw + 4}" height="${posArea + negArea + 8}" fill="transparent" />
+            <rect class="bar-vis" x="${b.x}" y="${y}" width="${bw}" height="${h}" rx="5" fill="${b.color}" opacity="${dimOpacity}" ${isSelected ? 'stroke="var(--text)" stroke-width="2"' : ''}>
+              <title>${esc(d.label)} - ${b.label}: ${money(b.val)}</title>
+            </rect>
+          </g>
+        `;
+      }).join('');
 
       return `
         <g>
-          <rect x="${cx - 26}" y="${baseY - incH}" width="${bw}" height="${incH}" rx="4" fill="var(--income)" opacity="0.9">
-            <title>${d.label} - الدخل: ${money(d.inc)}</title>
-          </rect>
-          <rect x="${cx - 8}" y="${baseY - outH}" width="${bw}" height="${outH}" rx="4" fill="var(--expense)" opacity="0.85">
-            <title>${d.label} - المصاريف: ${money(d.out)}</title>
-          </rect>
-          <rect x="${cx + 10}" y="${netY}" width="${bw}" height="${netH}" rx="4" fill="${netColor}">
-            <title>${d.label} - الصافي: ${money(d.net)}</title>
-          </rect>
-          <text x="${cx + 18}" y="${d.net >= 0 ? netY - 5 : netY + netH + 12}" text-anchor="middle" font-size="10" font-weight="800" fill="${netColor}">${shortNet}</text>
-          <text x="${cx}" y="${height - 14}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--muted)">${esc(d.label)}</text>
+          ${groupBars}
+          <text x="${cx}" y="${height - 8}" text-anchor="middle" font-size="11" font-weight="800" fill="var(--muted)">${esc(d.label)}</text>
         </g>
       `;
     }).join('');
@@ -2177,8 +2257,25 @@
       <svg viewBox="0 0 ${width} ${height}" class="chart-svg" role="img" aria-label="الرسم البياني الشهري للربح والخسارة">
         <line x1="${padL}" y1="${baseY}" x2="${width - padR}" y2="${baseY}" stroke="var(--border)" stroke-width="1.5" />
         ${barsSvg}
+        ${calloutSvg}
       </svg>
     `;
+
+    wrap.querySelectorAll('.chart-bar-hit').forEach(el => {
+      const selectBar = () => {
+        const mk = el.dataset.chartMk;
+        const metric = el.dataset.chartMetric;
+        selectedChartBar = { mk, metric };
+        renderChartPage();
+      };
+      el.addEventListener('click', selectBar);
+      el.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          selectBar();
+        }
+      });
+    });
   }
 
   function renderDailyTargetStrip(summary) {
