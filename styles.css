@@ -1906,3 +1906,82 @@ tr:last-child td {
   border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
 }
 
+/* ==================== FIXED COSTS DATES & RENEWAL ALERTS ==================== */
+.fixed-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.fixed-alert-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--primary) 12%, var(--card));
+  color: var(--text);
+}
+
+.fixed-alert-item.expired {
+  background: var(--expense-bg);
+  color: var(--expense);
+  border-color: color-mix(in srgb, var(--expense) 35%, transparent);
+}
+
+.fixed-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.fixed-note-line {
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.renewal-pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.renewal-pill.valid {
+  background: color-mix(in srgb, var(--income) 14%, transparent);
+  color: var(--income);
+}
+
+.renewal-pill.soon {
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+  color: var(--primary);
+}
+
+.renewal-pill.expired {
+  background: var(--expense-bg);
+  color: var(--expense);
+}
+
+.renewal-pill.inactive {
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.fixed-item.is-inactive {
+  opacity: 0.68;
+}
+
+

@@ -48,6 +48,63 @@
     return { totalDays, workedDays, due };
   }
 
+  function calcFixedMonthly(rawAmount, billing) {
+    const raw = Number(rawAmount) || 0;
+    if (billing === 'annual') return round2(raw / 12);
+    if (billing === 'semiannual') return round2(raw / 6);
+    return round2(raw);
+  }
+
+  function autoEndDateForBilling(startIso, billing) {
+    const parts = String(startIso || '').split('-').map(Number);
+    if (parts.length !== 3) return '';
+    const [y, m, d] = parts;
+    if (billing === 'annual') {
+      const end = new Date(y + 1, m - 1, d - 1);
+      return `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
+    }
+    if (billing === 'semiannual') {
+      const end = new Date(y, m - 1 + 6, d - 1);
+      return `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
+    }
+    return '';
+  }
+
+  function daysUntilISO(iso) {
+    const parts = String(iso || '').split('-').map(Number);
+    if (parts.length !== 3) return null;
+    const tParts = todayISO().split('-').map(Number);
+    const target = new Date(parts[0], parts[1] - 1, parts[2]);
+    const today = new Date(tParts[0], tParts[1] - 1, tParts[2]);
+    return Math.round((target - today) / 86400000);
+  }
+
+  function formatShortDateAr(iso) {
+    const parts = String(iso || '').split('-').map(Number);
+    if (parts.length !== 3) return String(iso || '');
+    return `${parts[2]} ${MONTHS[parts[1] - 1]} ${parts[0]}`;
+  }
+
+  function calcFixedForMonth(f, mk) {
+    if (!f) return { active: false, due: 0, status: 'inactive' };
+    const monthly = round2(Number(f.amount) || 0);
+    const startMk = f.startDate ? monthOf(f.startDate) : '';
+    const endMk = f.endDate ? monthOf(f.endDate) : '';
+    if (startMk && mk < startMk) return { active: false, due: 0, status: 'upcoming' };
+    if (endMk && mk > endMk) return { active: false, due: 0, status: 'ended' };
+    return { active: true, due: monthly, status: 'active' };
+  }
+
+  function getFixedRenewalBadge(f) {
+    if (!f || !f.endDate) return null;
+    const left = daysUntilISO(f.endDate);
+    if (left === null) return null;
+    if (left < 0) return { cls: 'expired', daysLeft: left, text: `منتهي منذ ${Math.abs(left)} يوم` };
+    if (left === 0) return { cls: 'soon', daysLeft: 0, text: 'ينتهي اليوم!' };
+    if (left <= 30) return { cls: 'soon', daysLeft: left, text: `باقي ${left} يوم للتجديد` };
+    return { cls: 'valid', daysLeft: left, text: `باقي ${left} يوم` };
+  }
+
   function loadAuthConfig() {
     const saved = safeGet(AUTH_KEY);
     if (saved && Array.isArray(saved.users) && saved.users.length) {
@@ -401,7 +458,7 @@
     const income = round2(mEntries.filter(e => e.type === 'income').reduce((s, e) => s + (Number(e.amount) || 0), 0));
     const expense = round2(mEntries.filter(e => e.type === 'expense').reduce((s, e) => s + (Number(e.amount) || 0), 0));
     const workersTotal = round2((state.workers || []).reduce((s, w) => s + calcWorkerForMonth(w, mk).due, 0));
-    const fixedTotal = round2((state.fixed || []).reduce((s, f) => s + (Number(f.amount) || 0), 0));
+    const fixedTotal = round2((state.fixed || []).reduce((s, f) => s + calcFixedForMonth(f, mk).due, 0));
     const totalFixedAndWorkers = round2(workersTotal + fixedTotal);
     const netProfit = round2(income - expense - totalFixedAndWorkers);
     return {
@@ -1049,8 +1106,31 @@
     const fixedItems = summary.isClosed ? summary.fixedSnapshot : (state.fixed || []);
     document.getElementById('fixedTotalBadge').textContent = `${money(summary.fixedTotal)} / شهر`;
     const fxWrap = document.getElementById('fixedList');
+    const alertsWrap = document.getElementById('fixedAlertsWrap');
+
+    // Renewal alerts (expired or expiring within 30 days)
+    if (alertsWrap) {
+      const alertItems = (state.fixed || [])
+        .map(f => ({ f, badge: getFixedRenewalBadge(f) }))
+        .filter(x => x.badge && (x.badge.cls === 'expired' || x.badge.cls === 'soon'))
+        .sort((a, b) => a.badge.daysLeft - b.badge.daysLeft);
+
+      if (alertItems.length && !summary.isClosed) {
+        alertsWrap.innerHTML = alertItems.map(({ f, badge }) => `
+          <div class="fixed-alert-item ${badge.cls}">
+            <span>${badge.cls === 'expired' ? '🔴' : '⏰'} ${esc(f.name)} — ${esc(badge.text)}</span>
+            <span class="tabular list-meta">${formatShortDateAr(f.endDate)}</span>
+          </div>
+        `).join('');
+        alertsWrap.classList.remove('hidden');
+      } else {
+        alertsWrap.innerHTML = '';
+        alertsWrap.classList.add('hidden');
+      }
+    }
+
     if (!fixedItems.length) {
-      fxWrap.innerHTML = `<div class="empty-state">أضف الإيجار، الكهرباء، الماء، الإنترنت، والمدفوعات الحكومية من الأسفل.</div>`;
+      fxWrap.innerHTML = `<div class="empty-state">أضف الإيجار، الكهرباء، الماء، الإنترنت، والمدفوعات الحكومية مع تاريخ البداية من الأسفل.</div>`;
       return;
     }
 
@@ -1066,7 +1146,10 @@
       .filter(cat => grouped[cat].length > 0)
       .map(cat => {
         const items = grouped[cat];
-        const catSum = items.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+        const catSum = round2(items.reduce((s, x) => {
+          const due = summary.isClosed ? Number(x.due ?? x.amount ?? 0) : calcFixedForMonth(x, activeMonth).due;
+          return s + due;
+        }, 0));
         return `
           <div class="fixed-group">
             <div class="fixed-group-title">
@@ -1074,18 +1157,46 @@
               <span class="tabular">${money(catSum)}</span>
             </div>
             ${items.map(f => {
+              const calc = summary.isClosed
+                ? { active: true, due: Number(f.due ?? f.amount ?? 0), status: 'active' }
+                : calcFixedForMonth(f, activeMonth);
               let sub = '';
               if (f.billing === 'annual' && f.rawAmount) {
                 sub = `${money(f.rawAmount)} سنوياً ÷ 12`;
+              } else if (f.billing === 'semiannual' && f.rawAmount) {
+                sub = `${money(f.rawAmount)} نصف سنوي ÷ 6`;
               }
+              const renewal = getFixedRenewalBadge(f);
+              let dateText = '';
+              if (f.startDate && f.endDate) {
+                dateText = `📅 ${formatShortDateAr(f.startDate)} ← ${formatShortDateAr(f.endDate)}`;
+              } else if (f.startDate) {
+                dateText = `📅 يبدأ: ${formatShortDateAr(f.startDate)}`;
+              } else if (f.endDate) {
+                dateText = `📅 ينتهي: ${formatShortDateAr(f.endDate)}`;
+              }
+              const statusPill = !calc.active
+                ? `<span class="renewal-pill inactive">${calc.status === 'upcoming' ? 'لم يبدأ في هذا الشهر' : 'منتهي في هذا الشهر'}</span>`
+                : '';
+              const renewalPill = renewal
+                ? `<span class="renewal-pill ${renewal.cls}">${esc(renewal.text)}</span>`
+                : '';
               return `
-                <div class="fixed-item">
+                <div class="fixed-item ${calc.active ? '' : 'is-inactive'}">
                   <div class="fixed-item-info">
                     <span class="fixed-name">${esc(f.name)}</span>
                     ${sub ? `<span class="fixed-sub tabular">${esc(sub)}</span>` : ''}
+                    ${(dateText || renewalPill || statusPill) ? `
+                      <div class="fixed-meta-line tabular">
+                        ${dateText ? `<span>${esc(dateText)}</span>` : ''}
+                        ${renewalPill}
+                        ${statusPill}
+                      </div>
+                    ` : ''}
+                    ${f.note ? `<div class="fixed-note-line">📝 ${esc(f.note)}</div>` : ''}
                   </div>
                   <div class="fixed-right">
-                    <span class="fixed-amt tabular">${money(f.amount)}</span>
+                    <span class="fixed-amt tabular">${money(calc.due)}</span>
                     ${canEdit ? `
                       <button type="button" class="chip-btn no-print" data-edit-fixed="${esc(f.id)}" style="padding:3px 8px; font-size:0.72rem;">تعديل</button>
                       <button type="button" class="icon-btn no-print" data-del-fixed="${esc(f.id)}" aria-label="حذف">✕</button>
@@ -1176,7 +1287,10 @@
             const c = calcWorkerForMonth(w, activeMonth);
             return { ...w, workedDays: c.workedDays, totalDays: c.totalDays, due: c.due };
           });
-          const fixedSnapshot = (state.fixed || []).map(f => ({ ...f }));
+          const fixedSnapshot = (state.fixed || []).map(f => ({
+            ...f,
+            due: calcFixedForMonth(f, activeMonth).due
+          }));
           const closureObj = {
             month: activeMonth,
             income: summary.income,
@@ -1964,7 +2078,7 @@
       <div class="archive-summary"><div><small>المبيعات</small><br><b class="c-income">${money(c.income)}</b></div><div><small>المشتريات</small><br><b class="c-expense">${money(c.expense)}</b></div><div><small>الرواتب</small><br><b>${money(c.workersTotal)}</b></div><div><small>الثابتة</small><br><b>${money(c.fixedTotal)}</b></div><div><small>الصافي</small><br><b class="${n >= 0 ? 'c-income' : 'c-expense'}">${money(n)}</b></div></div>
       <div class="archive-actions"><button class="btn-secondary" id="archGo">فتح الشهر في اليومي</button><button class="btn-secondary" id="archJson">تنزيل ملف الأرشيف</button><button class="btn-secondary" id="archCsv">تصدير Excel</button><button class="btn-secondary" id="archPrint">طباعة</button>${canEdit ? '<button class="btn-danger" id="archReopen">إعادة فتح الشهر</button>' : ''}</div>
       <h3>👷 العمال (${ws.length})</h3>${ws.length ? `<div class="table-wrap"><table><thead><tr><th>الاسم</th><th>المستحق</th></tr></thead><tbody>${ws.map(w => `<tr><td>${esc(w.name)}</td><td class="tabular">${money(w.due ?? w.amount ?? w.salary)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-state">لا يوجد</div>'}
-      <h3>🧾 التكاليف الثابتة (${fx.length})</h3>${fx.length ? `<div class="table-wrap"><table><thead><tr><th>البند</th><th>الشهري</th></tr></thead><tbody>${fx.map(f => `<tr><td>${esc(f.name || f.title)}</td><td class="tabular">${money(f.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-state">لا يوجد</div>'}
+      <h3>🧾 التكاليف الثابتة (${fx.length})</h3>${fx.length ? `<div class="table-wrap"><table><thead><tr><th>البند</th><th>الفترة</th><th>الشهري</th></tr></thead><tbody>${fx.map(f => `<tr><td>${esc(f.name || f.title)}</td><td class="tabular list-meta">${f.startDate ? (f.endDate ? `${formatShortDateAr(f.startDate)} ← ${formatShortDateAr(f.endDate)}` : `من ${formatShortDateAr(f.startDate)}`) : '-'}</td><td class="tabular">${money(f.due ?? f.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-state">لا يوجد</div>'}
       <h3>📒 الحركات (${ents.length})</h3>${ents.length ? `<div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>النوع</th><th>المبلغ</th><th>ملاحظة</th></tr></thead><tbody>${ents.map(e => `<tr><td>${esc(e.date)}</td><td>${e.type === 'income' ? 'مبيعات' : 'مشتريات'}</td><td class="tabular ${e.type === 'income' ? 'c-income' : 'c-expense'}">${money(e.amount)}</td><td>${esc(e.note || '')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-state">لا توجد حركات</div>'}`;
     document.getElementById('archGo').onclick = () => { activeMonth = mk; activePage = 'daily'; render(); };
     document.getElementById('archPrint').onclick = () => window.print();
@@ -2181,6 +2295,17 @@
         });
       }
     }
+
+    (state.fixed || []).forEach(f => {
+      const badge = getFixedRenewalBadge(f);
+      if (badge && (badge.cls === 'expired' || badge.cls === 'soon')) {
+        insights.push({
+          type: badge.cls === 'expired' ? 'danger' : 'warn',
+          title: `تنبيه تجديد: ${f.name}`,
+          body: `${badge.text} (تاريخ النهاية: ${formatShortDateAr(f.endDate)}). راجع صفحة التكاليف للتجديد أو التحديث.`
+        });
+      }
+    });
 
     return {
       totalDays,
@@ -2868,32 +2993,70 @@
   });
 
   // Fixed Cost Builder
+  function syncFixedAddEndDate(force = false) {
+    const per = document.getElementById('fixedPeriodSelect').value;
+    const startEl = document.getElementById('fixedStartDate');
+    const endEl = document.getElementById('fixedEndDate');
+    const hintEl = document.getElementById('fixedEndDateHint');
+    if (hintEl) {
+      hintEl.textContent = per === 'annual' ? '(تلقائي +سنة)' : (per === 'semiannual' ? '(تلقائي +6 أشهر)' : '(اختياري)');
+    }
+    if (!startEl || !endEl) return;
+    if (per === 'annual' || per === 'semiannual') {
+      if (startEl.value && (force || !endEl.value || endEl.dataset.auto === '1')) {
+        endEl.value = autoEndDateForBilling(startEl.value, per);
+        endEl.dataset.auto = '1';
+      }
+    } else if (force && endEl.dataset.auto === '1') {
+      endEl.value = '';
+      endEl.dataset.auto = '';
+    }
+  }
+
   function updateFixedAddPreview() {
     const amt = parseFloat(document.getElementById('fixedAmount').value);
     const per = document.getElementById('fixedPeriodSelect').value;
+    const startVal = document.getElementById('fixedStartDate')?.value || '';
+    const endVal = document.getElementById('fixedEndDate')?.value || '';
     const prev = document.getElementById('fixedAddPreview');
-    if (amt > 0 && per === 'annual') {
-      prev.textContent = `الحساب الشهري: ${money(round2(amt / 12))} (${money(amt)} ÷ 12 شهر)`;
-      prev.classList.remove('hidden');
-    } else if (amt > 0) {
-      prev.textContent = `الحساب الشهري: ${money(round2(amt))}`;
+    if (amt > 0) {
+      const m = calcFixedMonthly(amt, per);
+      let txt = per === 'annual'
+        ? `الحساب الشهري: ${money(m)} (${money(amt)} ÷ 12 شهر)`
+        : (per === 'semiannual'
+          ? `الحساب الشهري: ${money(m)} (${money(amt)} ÷ 6 أشهر)`
+          : `الحساب الشهري: ${money(m)}`);
+      if (startVal && endVal) txt += ` • من ${formatShortDateAr(startVal)} إلى ${formatShortDateAr(endVal)}`;
+      else if (startVal) txt += ` • يبدأ ${formatShortDateAr(startVal)}`;
+      prev.textContent = txt;
       prev.classList.remove('hidden');
     } else {
       prev.classList.add('hidden');
     }
   }
 
-  ['fixedAmount', 'fixedPeriodSelect'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.addEventListener('input', updateFixedAddPreview);
-    if (el && el.tagName === 'SELECT') el.addEventListener('change', updateFixedAddPreview);
+  document.getElementById('fixedPeriodSelect')?.addEventListener('change', () => {
+    syncFixedAddEndDate(true);
+    updateFixedAddPreview();
   });
+  document.getElementById('fixedStartDate')?.addEventListener('change', () => {
+    syncFixedAddEndDate(false);
+    updateFixedAddPreview();
+  });
+  document.getElementById('fixedEndDate')?.addEventListener('input', (ev) => {
+    ev.target.dataset.auto = '';
+    updateFixedAddPreview();
+  });
+  document.getElementById('fixedAmount')?.addEventListener('input', updateFixedAddPreview);
 
   document.getElementById('addFixedBtn').addEventListener('click', () => {
     if (!canCurrentUserEdit()) return;
     const category = document.getElementById('fixedCategorySelect').value;
     const billing = document.getElementById('fixedPeriodSelect').value;
     const rawAmount = parseFloat(document.getElementById('fixedAmount').value);
+    const startDate = (document.getElementById('fixedStartDate')?.value || '').trim();
+    let endDate = (document.getElementById('fixedEndDate')?.value || '').trim();
+    const note = (document.getElementById('fixedNote')?.value || '').trim();
     let name = document.getElementById('fixedName').value.trim();
     if (!name) name = FIXED_CATS[category]?.label || 'تكلفة ثابتة';
     if (!rawAmount || rawAmount <= 0) {
@@ -2901,14 +3064,28 @@
       document.getElementById('fixedAmount').focus();
       return;
     }
+    if (!startDate) {
+      toast('حدد تاريخ بداية التكلفة أولاً');
+      document.getElementById('fixedStartDate')?.focus();
+      return;
+    }
+    if (!endDate && (billing === 'annual' || billing === 'semiannual')) {
+      endDate = autoEndDateForBilling(startDate, billing);
+    }
+    if (endDate && endDate < startDate) {
+      toast('تاريخ النهاية يجب أن يكون بعد تاريخ البداية');
+      document.getElementById('fixedEndDate')?.focus();
+      return;
+    }
     if (state.isDemo) {
       state.entries = [];
       state.fixed = [];
       state.workers = [];
       state.closures = {};
+      state.weeklyClosures = {};
       state.isDemo = false;
     }
-    const monthly = billing === 'annual' ? round2(rawAmount / 12) : round2(rawAmount);
+    const monthly = calcFixedMonthly(rawAmount, billing);
     const item = {
       id: uid(),
       category,
@@ -2916,6 +3093,9 @@
       billing,
       rawAmount: round2(rawAmount),
       amount: monthly,
+      startDate,
+      endDate,
+      note,
       updatedAt: Date.now()
     };
     state.fixed.push(item);
@@ -2923,6 +3103,13 @@
     queueOp('fixed', item.id, 'put', item);
     document.getElementById('fixedName').value = '';
     document.getElementById('fixedAmount').value = '';
+    if (document.getElementById('fixedNote')) document.getElementById('fixedNote').value = '';
+    if (document.getElementById('fixedStartDate')) document.getElementById('fixedStartDate').value = todayISO();
+    if (document.getElementById('fixedEndDate')) {
+      document.getElementById('fixedEndDate').value = '';
+      document.getElementById('fixedEndDate').dataset.auto = '';
+    }
+    syncFixedAddEndDate(true);
     updateFixedAddPreview();
     render();
     toast('تمت إضافة وترتيب التكلفة الثابتة');
@@ -3039,10 +3226,12 @@
     } else {
       const amt = parseFloat(document.getElementById('editFixedRawAmount').value) || 0;
       const per = document.getElementById('editFixedPeriod').value;
-      const m = per === 'annual' ? round2(amt / 12) : round2(amt);
+      const m = calcFixedMonthly(amt, per);
       prev.textContent = per === 'annual'
         ? `الحساب الشهري: ${money(m)} (${money(amt)} ÷ 12)`
-        : `الحساب الشهري: ${money(m)}`;
+        : (per === 'semiannual'
+          ? `الحساب الشهري: ${money(m)} (${money(amt)} ÷ 6)`
+          : `الحساب الشهري: ${money(m)}`);
       prev.classList.remove('hidden');
     }
   }
@@ -3056,13 +3245,18 @@
     const isWorkers = cat === 'workers';
     document.getElementById('editFixedWorkersWrap').classList.toggle('hidden', !isWorkers);
     document.getElementById('editFixedStandardWrap').classList.toggle('hidden', isWorkers);
+    document.getElementById('editFixedDatesWrap')?.classList.toggle('hidden', isWorkers);
+    document.getElementById('editFixedNoteWrap')?.classList.toggle('hidden', isWorkers);
 
     if (isWorkers) {
       document.getElementById('editWorkersCount').value = f.workerCount || 1;
       document.getElementById('editWorkerSalary').value = f.workerSalary || f.amount || 0;
     } else {
       document.getElementById('editFixedRawAmount').value = f.rawAmount || f.amount || 0;
-      document.getElementById('editFixedPeriod').value = f.billing === 'annual' ? 'annual' : 'monthly';
+      document.getElementById('editFixedPeriod').value = (f.billing === 'annual' || f.billing === 'semiannual') ? f.billing : 'monthly';
+      if (document.getElementById('editFixedStartDate')) document.getElementById('editFixedStartDate').value = f.startDate || '';
+      if (document.getElementById('editFixedEndDate')) document.getElementById('editFixedEndDate').value = f.endDate || '';
+      if (document.getElementById('editFixedNote')) document.getElementById('editFixedNote').value = f.note || '';
     }
     updateEditFixedPreview();
     document.getElementById('editFixedModal').classList.remove('hidden');
@@ -3071,7 +3265,25 @@
   ['editWorkersCount', 'editWorkerSalary', 'editFixedRawAmount', 'editFixedPeriod'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('input', updateEditFixedPreview);
-    if (el && el.tagName === 'SELECT') el.addEventListener('change', updateEditFixedPreview);
+    if (el && el.tagName === 'SELECT') el.addEventListener('change', () => {
+      if (id === 'editFixedPeriod') {
+        const per = el.value;
+        const sVal = document.getElementById('editFixedStartDate')?.value || '';
+        const endEl = document.getElementById('editFixedEndDate');
+        if (endEl && sVal && (per === 'annual' || per === 'semiannual')) {
+          endEl.value = autoEndDateForBilling(sVal, per);
+        }
+      }
+      updateEditFixedPreview();
+    });
+  });
+
+  document.getElementById('editFixedStartDate')?.addEventListener('change', (ev) => {
+    const per = document.getElementById('editFixedPeriod')?.value;
+    const endEl = document.getElementById('editFixedEndDate');
+    if (endEl && ev.target.value && (per === 'annual' || per === 'semiannual')) {
+      endEl.value = autoEndDateForBilling(ev.target.value, per);
+    }
   });
 
   document.getElementById('editFixedCloseBtn').addEventListener('click', () => {
@@ -3106,13 +3318,26 @@
     } else {
       const rawAmount = parseFloat(document.getElementById('editFixedRawAmount').value);
       const billing = document.getElementById('editFixedPeriod').value;
+      const startDate = (document.getElementById('editFixedStartDate')?.value || '').trim();
+      let endDate = (document.getElementById('editFixedEndDate')?.value || '').trim();
+      const note = (document.getElementById('editFixedNote')?.value || '').trim();
       if (!rawAmount || rawAmount <= 0) {
         toast('اكتب مبلغاً صحيحاً');
         return;
       }
+      if (startDate && !endDate && (billing === 'annual' || billing === 'semiannual')) {
+        endDate = autoEndDateForBilling(startDate, billing);
+      }
+      if (startDate && endDate && endDate < startDate) {
+        toast('تاريخ النهاية يجب أن يكون بعد تاريخ البداية');
+        return;
+      }
       updated.rawAmount = round2(rawAmount);
       updated.billing = billing;
-      updated.amount = billing === 'annual' ? round2(rawAmount / 12) : round2(rawAmount);
+      updated.amount = calcFixedMonthly(rawAmount, billing);
+      updated.startDate = startDate;
+      updated.endDate = endDate;
+      updated.note = note;
     }
 
     state.fixed[idx] = updated;
@@ -3542,6 +3767,10 @@
   // Boot
   document.getElementById('entryDate').value = todayISO();
   document.getElementById('workerStartDate').value = todayISO();
+  if (document.getElementById('fixedStartDate')) {
+    document.getElementById('fixedStartDate').value = todayISO();
+    syncFixedAddEndDate(false);
+  }
   applyStoreBrand();
   updateInstallButton();
   updateSyncUI();

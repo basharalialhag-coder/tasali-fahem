@@ -235,10 +235,12 @@
         <div class="card-head">
           <div>
             <h2 class="card-title">التكاليف الثابتة</h2>
-            <div class="helper-note">الإيجار، الكهرباء، الماء، الإنترنت، والمدفوعات الحكومية (شهري أو سنوي ÷ 12)</div>
+            <div class="helper-note">الإيجار، الكهرباء، الماء، الإنترنت، والمدفوعات الحكومية مع تاريخ البداية والنهاية وتنبيه التجديد</div>
           </div>
           <span id="fixedTotalBadge" class="badge-fixed tabular">0 ر.س / شهر</span>
         </div>
+
+        <div id="fixedAlertsWrap" class="fixed-alerts hidden"></div>
 
         <div id="fixedList" class="fixed-list"></div>
 
@@ -259,6 +261,7 @@
               <label for="fixedPeriodSelect">الدفع</label>
               <select id="fixedPeriodSelect" class="input">
                 <option value="monthly">شهري</option>
+                <option value="semiannual">نصف سنوي (÷ 6 أشهر)</option>
                 <option value="annual">سنوي (÷ 12 شهر)</option>
               </select>
             </div>
@@ -273,6 +276,22 @@
               <label for="fixedAmount">المبلغ (ر.س)</label>
               <input id="fixedAmount" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0" class="input tabular" />
             </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="fixedStartDate">تاريخ البداية *</label>
+              <input id="fixedStartDate" type="date" class="input tabular" />
+            </div>
+            <div class="field">
+              <label for="fixedEndDate">تاريخ النهاية / التجديد <span id="fixedEndDateHint" class="list-meta">(اختياري)</span></label>
+              <input id="fixedEndDate" type="date" class="input tabular" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="fixedNote">ملاحظة / رقم العقد (اختياري)</label>
+            <input id="fixedNote" type="text" maxlength="90" placeholder="مثلاً: رقم العقد، اسم المؤجر، رقم العداد..." class="input" />
           </div>
 
           <div id="fixedAddPreview" class="calc-preview hidden"></div>
@@ -615,9 +634,24 @@
           <label for="editFixedPeriod">التكرار</label>
           <select id="editFixedPeriod" class="input">
             <option value="monthly">شهري</option>
+            <option value="semiannual">نصف سنوي (÷ 6)</option>
             <option value="annual">سنوي (÷ 12)</option>
           </select>
         </div>
+      </div>
+      <div id="editFixedDatesWrap" class="field-row">
+        <div class="field">
+          <label for="editFixedStartDate">تاريخ البداية</label>
+          <input id="editFixedStartDate" type="date" class="input tabular" />
+        </div>
+        <div class="field">
+          <label for="editFixedEndDate">تاريخ النهاية / التجديد</label>
+          <input id="editFixedEndDate" type="date" class="input tabular" />
+        </div>
+      </div>
+      <div id="editFixedNoteWrap" class="field">
+        <label for="editFixedNote">ملاحظة / رقم العقد (اختياري)</label>
+        <input id="editFixedNote" type="text" maxlength="90" placeholder="مثلاً: رقم العقد، اسم المؤجر..." class="input" />
       </div>
       <div id="editFixedPreview" class="calc-preview"></div>
       <button id="editFixedSaveBtn" type="button" class="btn-primary">حفظ التعديل</button>

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tasali-fahem-v13';
+const CACHE_NAME = 'tasali-fahem-v14';
 const APP_SHELL = [
   './',
   './index.html',
